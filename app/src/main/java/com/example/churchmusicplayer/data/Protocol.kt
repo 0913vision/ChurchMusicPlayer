@@ -43,6 +43,7 @@ object Protocol {
     object Command {
         const val ENABLE_CONSOLE_INPUT = "enableConsoleInput"
         const val INITIALIZE_CONSOLE = "initializeConsole"
+        const val PROVE_DEVICE = "proveDevice"
     }
 
     object Playback {

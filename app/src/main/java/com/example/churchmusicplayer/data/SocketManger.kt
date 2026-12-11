@@ -52,6 +52,9 @@ class SocketManager(private val serverUrl: () -> String, private val clientName:
     private val _rejection = MutableStateFlow<Rejection?>(null)
     val rejection: StateFlow<Rejection?> = _rejection
 
+    /** This device's public key, made on the first connect rather than at launch, since making it takes a moment. */
+    private val deviceKey: String? by lazy { DeviceKey.publicKey() }
+
     fun initSocket() {
         if (isInitialized) return
         try {
@@ -114,16 +117,27 @@ class SocketManager(private val serverUrl: () -> String, private val clientName:
             emit(Protocol.C2S.HELLO, JSONObject().apply {
                 put("client", clientName)
                 put("protocolVersion", Protocol.VERSION)
+                // Note(yoochan.kim): left out where there is no key, as an app
+                // from before keys did, and the device is known by its name.
+                deviceKey?.let { put("deviceKey", it) }
             })
         }
 
         target.on(Protocol.S2C.READY) { args ->
             if (stale()) return@on
             val payload = args.firstOrNull() as? JSONObject ?: return@on
-            _ready.value = ServerInfo.from(payload)
+            val info = ServerInfo.from(payload)
+            _ready.value = info
             _connectionStatus.value =
-                if (ServerInfo.from(payload).accepted) ConnectionStatus.Connected
+                if (info.accepted) ConnectionStatus.Connected
                 else ConnectionStatus.Outdated
+            // The key given at hello counts only once this connection's
+            // challenge is signed with it. A server from before keys sends no
+            // challenge and does not list the command, so nothing is sent.
+            val challenge = payload.optString("challenge")
+            if (info.accepted && deviceKey != null && challenge.isNotEmpty() && info.supportsCommand(Protocol.Command.PROVE_DEVICE)) {
+                DeviceKey.sign(challenge)?.let { invoke(Protocol.Command.PROVE_DEVICE, JSONObject().put("signature", it)) }
+            }
         }
 
         target.on(Protocol.S2C.STATE) { args ->
@@ -143,6 +157,9 @@ class SocketManager(private val serverUrl: () -> String, private val clientName:
             val reason = RejectReason.of(payload.optString("reason"))
             // Note(yoochan.kim): a locked fader is inert, not a conversation
             if (target2 == Protocol.Attribute.VOLUME && reason == RejectReason.DEVICE_BUSY) return@on
+            // Nor is a proof the server did not take: the device stays known by
+            // its name, and the person at the panel has nothing to do about it.
+            if (target2 == Protocol.Command.PROVE_DEVICE) return@on
             _rejection.value = Rejection(target = target2, reason = reason, at = System.currentTimeMillis())
         }
 
