@@ -113,6 +113,8 @@ enum class RejectReason(val wire: String, val message: String) {
     INVALID_VALUE("invalidValue", "값이 올바르지 않아요"),
     UNKNOWN_TARGET("unknownTarget", "서버가 모르는 요청이에요"),
     PROTOCOL_MISMATCH("protocolMismatch", "앱을 업데이트해 주세요"),
+    DECK_PLAYING("deckPlaying", "재생 중에는 곡을 바꿀 수 없어요"),
+    FLOW_ACTIVE("flowActive", "자동 진행이 재생기를 쓰고 있어요"),
     UNKNOWN("", "요청이 거부됐어요");
 
     companion object {
