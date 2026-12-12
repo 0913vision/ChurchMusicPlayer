@@ -276,6 +276,7 @@ fun MainScreen(
     val connectionStatus by viewModel.connectionStatus.collectAsState()
     val processing by viewModel.processing.collectAsState()
     val adminLocked by viewModel.adminLocked.collectAsState()
+    val isAdmin by viewModel.isAdmin.collectAsState()
     val flow by viewModel.flow.collectAsState()
     val helpline by viewModel.helpline.collectAsState()
     val rejection by viewModel.rejection.collectAsState()
@@ -296,6 +297,8 @@ fun MainScreen(
                 onReconnectClick = { viewModel.reconnect() },
                 processing = processing,
                 onOpenScale = { showScale = true },
+                // Note(yoochan.kim): a device granted admin works through the gate, and only says it is closed (the user, 2026-12-11).
+                gateClosed = adminLocked && isAdmin,
             )
         }
 
@@ -350,7 +353,7 @@ fun MainScreen(
                 // Note(yoochan.kim): the address belongs here, not in settings —
                 // a wrong one is only ever discovered from this screen
                 disconnected -> StatusOverlay(disconnectedNotice { showAddress = true }, helpline)
-                adminLocked -> StatusOverlay(lockedNotice(flow, openDownload), helpline)
+                adminLocked && !isAdmin -> StatusOverlay(lockedNotice(flow, openDownload), helpline)
             }
         }
 
@@ -956,6 +959,7 @@ fun ConnectionStatusBar(
     onReconnectClick: () -> Unit,
     processing: Boolean,
     onOpenScale: () -> Unit,
+    gateClosed: Boolean = false,
 ) {
     var isButtonEnabled by remember { mutableStateOf(true) }
 
@@ -998,6 +1002,18 @@ fun ConnectionStatusBar(
                 fontWeight = FontWeight.Bold,
                 fontSize = Layout.statusText,
             )
+            if (gateClosed) {
+                Text(
+                    text = "방송실 사용 중",
+                    color = Color(0xFF1A1718),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = Layout.statusText * 0.8f,
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .background(Color(0xFFFFC107), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                )
+            }
         }
 
         // Note(yoochan.kim): 연결중 counts as down — a retry that never lands

@@ -35,6 +35,9 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     /** An admin has closed the gate; nothing this app sends will be accepted. */
     val adminLocked: StateFlow<Boolean> = state.mapState { it.optBoolean(Protocol.Attribute.ADMIN_LOCK) }
 
+    /** Granted admin from the admin web, so the gate does not close this device. */
+    val isAdmin: StateFlow<Boolean> = state.mapState { it.optBoolean(Protocol.Attribute.IS_ADMIN) }
+
     /** What the server is running, if anything — the reason a gate is closed. */
     val flow: StateFlow<FlowStatus> = state.mapState { readFlow(it) }
 
