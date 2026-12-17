@@ -772,7 +772,8 @@ fun ToggleConsoleButton(
                         .height(40.dp)
                         .quietClickable {
                             confirming = false
-                            say("본당 음향을 예배와 동일하게 맞췄어요")
+                            // Note(yoochan.kim): a desk gone silent meanwhile is refused (consoleSilent), and that refusal is what is said.
+                            if (inputs.any { it.known }) say("본당 음향을 예배와 동일하게 맞췄어요")
                             onInitialize()
                         },
                     contentAlignment = Alignment.CenterEnd,

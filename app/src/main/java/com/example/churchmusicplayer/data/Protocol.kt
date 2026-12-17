@@ -115,6 +115,7 @@ enum class RejectReason(val wire: String, val message: String) {
     PROTOCOL_MISMATCH("protocolMismatch", "앱을 업데이트해 주세요"),
     DECK_PLAYING("deckPlaying", "재생 중에는 곡을 바꿀 수 없어요"),
     FLOW_ACTIVE("flowActive", "자동 진행이 재생기를 쓰고 있어요"),
+    CONSOLE_SILENT("consoleSilent", "음향 장비가 응답하지 않아요"),
     UNKNOWN("", "요청이 거부됐어요");
 
     companion object {
