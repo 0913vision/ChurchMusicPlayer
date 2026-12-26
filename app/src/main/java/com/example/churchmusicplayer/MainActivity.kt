@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -152,6 +156,13 @@ private val GEAR_GAP = 10.dp
 // they take a size of their own rather than the framework's default
 private val DIALOG_TITLE = 26.sp
 private val DIALOG_BODY = 21.sp
+
+/** How tall a dialog's keys are to press, and those of one people type in */
+private val DIALOG_KEY = 40.dp
+private val DIALOG_KEY_WIDE = 56.dp
+
+/** The widest a dialog people type in gets, on a tablet */
+private val DIALOG_WIDE_MAX = 480.dp
 
 // Note(yoochan.kim): the app's zoom is carried by the sizes themselves now,
 // not by the system font scale, so these two carry it as well.
@@ -550,22 +561,30 @@ private fun PanelDialog(
      * shows something puts its way out there instead.
      */
     dismissFirst: Boolean = false,
+    /** Out to the screen's edges, for one people type in: the framework's own width cuts an address short at the largest type. */
+    wide: Boolean = false,
     buttons: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = !wide)) {
         ScaledByApp(scale) {
-            Surface(color = Color(0xFF2A2829), shape = RoundedCornerShape(20.dp)) {
+            Surface(
+                color = Color(0xFF2A2829),
+                shape = RoundedCornerShape(20.dp),
+                modifier = if (wide) Modifier.padding(horizontal = 16.dp).widthIn(max = DIALOG_WIDE_MAX) else Modifier,
+            ) {
                 Column(
                     modifier = Modifier.padding(
-                        horizontal = Layout.statusBarPaddingH,
-                        vertical = Layout.statusBarPaddingH,
+                        start = Layout.statusBarPaddingH,
+                        top = Layout.statusBarPaddingH,
+                        end = Layout.statusBarPaddingH,
+                        bottom = if (wide) 12.dp else Layout.statusBarPaddingH,
                     ),
                 ) {
                     Text(weldWords(title), color = Color.White, fontSize = dialogTitle, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(Layout.statusBarPaddingH))
                     content()
-                    Spacer(Modifier.height(Layout.statusBarPaddingH))
+                    Spacer(Modifier.height(if (wide) 12.dp else Layout.statusBarPaddingH))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -574,7 +593,7 @@ private fun PanelDialog(
                         val dismiss: @Composable () -> Unit = {
                             Box(
                                 modifier = Modifier
-                                    .height(40.dp)
+                                    .height(if (wide) DIALOG_KEY_WIDE else DIALOG_KEY)
                                     .quietClickable { onDismiss() },
                                 contentAlignment = Alignment.CenterEnd,
                             ) {
@@ -603,28 +622,30 @@ private fun PanelDialog(
 @Composable
 private fun AddressDialog(scale: Float, onDismiss: () -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
-    var address by remember { mutableStateOf(ServerAddress.of(context)) }
+    var address by remember { mutableStateOf(ServerAddress.shown(context)) }
     val valid = ServerAddress.normalize(address) != null
 
     PanelDialog(
         scale = scale,
         title = "서버 주소 바꾸기",
         onDismiss = onDismiss,
+        wide = true,
         buttons = {
             // Note(yoochan.kim): the way back to the address this build shipped
-            // with, for when the typing went wrong
+            // with, for when the typing went wrong — kept away from the keys
+            // that finish
             Box(
                 modifier = Modifier
-                    .height(40.dp)
-                    .quietClickable { address = ServerAddress.fromBuild },
-                contentAlignment = Alignment.CenterEnd,
+                    .height(DIALOG_KEY_WIDE)
+                    .quietClickable { address = ServerAddress.shown(ServerAddress.fromBuild) },
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Text("초기화", color = Color(0xFF9E9894), fontSize = dialogBody)
+                Text("초기화", color = Color(0xFFB9B2AE), fontSize = dialogBody)
             }
-            Spacer(Modifier.width(28.dp))
+            Spacer(Modifier.weight(1f))
             Box(
                 modifier = Modifier
-                    .height(40.dp)
+                    .height(DIALOG_KEY_WIDE)
                     .quietClickable(enabled = valid) {
                         val previous = ServerAddress.of(context)
                         ServerAddress.set(context, address)
@@ -643,36 +664,38 @@ private fun AddressDialog(scale: Float, onDismiss: () -> Unit, onChanged: () -> 
             Spacer(Modifier.width(28.dp))
         },
     ) {
-        // Note(yoochan.kim): the cursor and its handles take their colour from
-        // here, not from the field's own colours
+        // Note(yoochan.kim): the cursor's handles take their colour from here,
+        // not from the field
         CompositionLocalProvider(LocalTextSelectionColors provides PANEL_SELECTION) {
-                TextField(
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF1A1718), RoundedCornerShape(12.dp))
+                    .border(2.dp, Color(0xFF8A8380), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp * LocalUiScale.current),
+            ) {
+                // Note(yoochan.kim): an address is read whole or not at all, so
+                // one too long for the box is set smaller, down to the size of
+                // normal type; the line keeps its height meanwhile
+                val style = LocalTextStyle.current.copy(
+                    color = Color.White,
+                    fontSize = dialogBody,
+                    lineHeight = dialogBody * 1.25f,
+                )
+                val measurer = rememberTextMeasurer()
+                val room = with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
+                val width = measurer.measure(address, style, softWrap = false, maxLines = 1).size.width
+                val zoom = LocalUiScale.current
+                val fitted = (zoom * room / width.coerceAtLeast(1)).coerceIn(minOf(1f, zoom), zoom)
+                BasicTextField(
                     value = address,
                     onValueChange = { address = it },
                     singleLine = true,
-                    isError = !valid,
-                    textStyle = LocalTextStyle.current.copy(fontSize = dialogBody),
-                    // Note(yoochan.kim): every accent spelled out — the theme's
-                    // default is Material purple, which belongs to no other
-                    // pixel on this screen
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color(0xFF262425),
-                        unfocusedContainerColor = Color(0xFF262425),
-                        errorContainerColor = Color(0xFF262425),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        errorTextColor = Color.White,
-                        cursorColor = Color.White,
-                        errorCursorColor = Color(0xFFE05B5B),
-                        // Note(yoochan.kim): the filled box already shows where
-                        // the field is; the framework's underline only adds a
-                        // second edge
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        errorIndicatorColor = Color.Transparent,
-                    ),
+                    textStyle = style.copy(fontSize = DIALOG_BODY * fitted),
+                    cursorBrush = SolidColor(if (valid) Color.White else Color(0xFFE05B5B)),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
         }
     }
 }
@@ -871,7 +894,7 @@ fun ToggleConsoleButton(
             buttons = {
                 Box(
                     modifier = Modifier
-                        .height(40.dp)
+                        .height(DIALOG_KEY)
                         .quietClickable {
                             confirming = false
                             // Note(yoochan.kim): a desk gone silent meanwhile is refused (consoleSilent), and that refusal is what is said.

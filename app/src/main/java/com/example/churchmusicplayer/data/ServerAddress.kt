@@ -22,7 +22,9 @@ object ServerAddress {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: fromBuild
 
     /** The address as a person would say it. */
-    fun shown(context: Context): String = of(context).removePrefix("http://").removeSuffix("/")
+    fun shown(address: String): String = address.removePrefix("http://").removeSuffix("/")
+
+    fun shown(context: Context): String = shown(of(context))
 
     fun set(context: Context, url: String) {
         val cleaned = normalize(url)
