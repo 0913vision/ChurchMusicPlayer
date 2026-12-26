@@ -1,14 +1,20 @@
 package com.example.churchmusicplayer
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -50,6 +57,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.res.painterResource
@@ -58,6 +66,8 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -72,7 +82,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.churchmusicplayer.data.AppRelease
 import com.example.churchmusicplayer.data.ConnectionStatus
 import com.example.churchmusicplayer.data.Rejection
 import com.example.churchmusicplayer.data.ServerAddress
@@ -85,7 +97,9 @@ import com.example.churchmusicplayer.data.ChurchClock
 import com.example.churchmusicplayer.ui.components.DarkClock
 import com.example.churchmusicplayer.ui.components.Fader
 import com.example.churchmusicplayer.ui.components.LevelSheet
+import com.example.churchmusicplayer.ui.components.SettingsPage
 import com.example.churchmusicplayer.ui.components.StatusOverlay
+import com.example.churchmusicplayer.ui.components.UPDATE_YELLOW
 import com.example.churchmusicplayer.ui.components.clockText
 import com.example.churchmusicplayer.ui.components.levelText
 import com.example.churchmusicplayer.ui.components.rememberChurchTime
@@ -93,6 +107,9 @@ import com.example.churchmusicplayer.ui.components.consoleHold
 import com.example.churchmusicplayer.ui.components.disconnectedNotice
 import com.example.churchmusicplayer.ui.components.lockedNotice
 import com.example.churchmusicplayer.ui.components.outdatedNotice
+import com.example.churchmusicplayer.update.AppUpdater
+import com.example.churchmusicplayer.update.UpdateFailure
+import com.example.churchmusicplayer.update.UpdateStep
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -152,7 +169,7 @@ private const val UI_SCALE_KEY = "scale"
  * drawn in a rectangle that has nothing to do with the glyph inside it.
  */
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.quietClickable(
+internal fun Modifier.quietClickable(
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -289,7 +306,8 @@ fun MainScreen(
     // Sizes follow the window, not the build variant.
     Layout.forWidth(LocalConfiguration.current.screenWidthDp)
 
-    var showScale by remember { mutableStateOf(false) }
+    // Note(yoochan.kim): saved, since Android 11 ends the app as it is let install an update
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAddress by remember { mutableStateOf(false) }
     var showClock by remember { mutableStateOf(false) }
     // The input whose level sheet is open, by id, so it follows the desk's answers.
@@ -310,10 +328,15 @@ fun MainScreen(
     val rejection by viewModel.rejection.collectAsState()
     val consoleInputs by viewModel.consoleInputs.collectAsState()
     val clock by viewModel.clock.collectAsState()
+    val lastRelease by viewModel.release.collectAsState()
+    val updateStep by viewModel.updater.step.collectAsState()
 
     val disconnected = connectionStatus !is ConnectionStatus.Connected &&
         connectionStatus !is ConnectionStatus.GracePeriod
+    // What a server out of reach said last is not what it has now.
+    val release = if (disconnected) AppRelease.Unknown else lastRelease
 
+    val context = LocalContext.current
     Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -329,7 +352,8 @@ fun MainScreen(
                 status = connectionStatus,
                 onReconnectClick = { viewModel.reconnect() },
                 processing = processing,
-                onOpenScale = { showScale = true },
+                onOpenSettings = { showSettings = true },
+                updateWaiting = (release as? AppRelease.Known)?.isNewer == true,
                 // Note(yoochan.kim): a device granted admin works through the gate, and only says it is closed (the user, 2026-12-11).
                 gateClosed = adminLocked && isAdmin,
                 clock = clock,
@@ -374,7 +398,6 @@ fun MainScreen(
             // connection is one; an admin closing the gate is the other, and
             // before v1 the app could not tell that second one apart from
             // everything simply not working.
-            val context = LocalContext.current
             // Note(yoochan.kim): the media server relays the APK, so the link
             // is just the address this app already knows plus its own flavor
             val openDownload = {
@@ -411,7 +434,21 @@ fun MainScreen(
     }
 
     if (showClock) DarkClock(anchor = clock, onDismiss = { showClock = false })
+
+    if (showSettings) {
+        SettingsPage(
+            uiScale = uiScale,
+            onUiScale = onUiScale,
+            release = release,
+            step = updateStep,
+            onUpdate = { viewModel.updater.start() },
+            address = remember(showAddress) { ServerAddress.shown(context) },
+            onChangeAddress = { showAddress = true },
+            onBack = { showSettings = false },
+        )
     }
+    }
+    UpdateSteps(viewModel.updater)
 
     // Note(yoochan.kim): a refusal is a passing message like any other, so it
     // goes where the others go. Before v1 it was indistinguishable from the app
@@ -423,10 +460,6 @@ fun MainScreen(
         viewModel.dismissRejection()
     }
 
-    if (showScale) {
-        SettingsDialog(current = uiScale, onPick = onUiScale, onDismiss = { showScale = false })
-    }
-
     if (showAddress) {
         AddressDialog(
             scale = uiScale,
@@ -436,48 +469,63 @@ fun MainScreen(
     }
 }
 
-/** This device's settings: how big the type is, and nothing else. */
+/**
+ * The parts of an update only an activity can do: opening Android's screens
+ * for it, with the tablet's pin off while they are up and back on after.
+ */
 @Composable
-private fun SettingsDialog(
-    current: Float,
-    onPick: (Float) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    // Note(yoochan.kim): the top step is for eyes that need it, not a nudge —
-    // half again as large as normal
-    val options = listOf("글자 작게" to 0.9f, "글자 보통" to 1.0f, "글자 크게" to 1.2f, "글자 아주 크게" to 1.5f)
+private fun UpdateSteps(updater: AppUpdater) {
+    val activity = LocalContext.current as Activity
+    val step by updater.step.collectAsState()
+    val failure by updater.failure.collectAsState()
+    var unpinned by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        updater.permissionAnswered()
+    }
+    val question = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        updater.confirmClosed()
+    }
 
-    PanelDialog(scale = current, title = "설정", onDismiss = onDismiss) {
-        options.forEachIndexed { index, (label, value) ->
-            if (index > 0) SettingsRule()
-            val selected = kotlin.math.abs(current - value) < 0.01f
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .quietClickable {
-                        onPick(value)
-                        onDismiss()
-                    }
-                    .padding(vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Note(yoochan.kim): the tick leads the label, like the deck's
-                // song buttons
-                Text(
-                    if (selected) "✓" else "",
-                    color = Color.White,
-                    fontSize = dialogBody,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(32.dp),
+    LaunchedEffect(step) {
+        when (val now = step) {
+            is UpdateStep.NeedsPermission, is UpdateStep.Ready -> if (BuildConfig.KIOSK && !unpinned) {
+                activity.stopLockTask()
+                unpinned = true
+            }
+            is UpdateStep.Confirm -> try {
+                question.launch(now.ask)
+            } catch (_: ActivityNotFoundException) {
+                updater.failed(UpdateFailure.INSTALL)
+            }
+            else -> {}
+        }
+        if (step is UpdateStep.Ready) updater.install()
+        if (step is UpdateStep.NeedsPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                permission.launch(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)),
                 )
-                Text(
-                    weldWords(label),
-                    color = if (selected) Color.White else Color(0xFF9E9894),
-                    fontSize = dialogBody,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                )
+            } catch (_: ActivityNotFoundException) {
+                updater.failed(UpdateFailure.INSTALL)
             }
         }
+    }
+
+    // Note(yoochan.kim): only a pin taken off here goes back on, and only with the app in
+    // front again, since Android pins nothing else.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(step, unpinned) {
+        if (!unpinned || (step !is UpdateStep.Idle && step !is UpdateStep.Downloading)) return@LaunchedEffect
+        lifecycle.withResumed {
+            activity.startLockTask()
+            unpinned = false
+        }
+    }
+
+    val say = rememberToast()
+    LaunchedEffect(failure) {
+        say((failure ?: return@LaunchedEffect).message)
+        updater.dismissFailure()
     }
 }
 
@@ -627,16 +675,6 @@ private fun AddressDialog(scale: Float, onDismiss: () -> Unit, onChanged: () -> 
                 )
         }
     }
-}
-
-@Composable
-private fun SettingsRule() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(Color.White.copy(alpha = 0.10f)),
-    )
 }
 
 // Note(yoochan.kim): a dialog is its own window, whose compose root re-installs
@@ -1205,7 +1243,8 @@ fun ConnectionStatusBar(
     status: ConnectionStatus,
     onReconnectClick: () -> Unit,
     processing: Boolean,
-    onOpenScale: () -> Unit,
+    onOpenSettings: () -> Unit,
+    updateWaiting: Boolean = false,
     gateClosed: Boolean = false,
     clock: ChurchClock.Anchor? = null,
     onOpenClock: () -> Unit = {},
@@ -1256,7 +1295,7 @@ fun ConnectionStatusBar(
             .fillMaxWidth()
             .height(Layout.statusBarHeight)
             .background(Color(0xff3B3A3A))
-            .padding(horizontal = Layout.statusBarPaddingH),
+            .padding(start = Layout.statusBarPaddingH),
         verticalAlignment = Alignment.CenterVertically
     ) {
         StatusLine(
@@ -1357,12 +1396,14 @@ fun ConnectionStatusBar(
             // down would strand a device exactly when it needs attention.
             // Its box is the glyph plus the gap it needs, and no wider — a
             // square one would push the button beside it half a finger away.
+            // The bar's end is part of it, so a press at the screen's edge counts.
             val gear = Layout.statusBarHeight * 0.62f
             Box(
                 modifier = Modifier
                     .height(Layout.statusBarHeight)
-                    .width(gear + GEAR_GAP)
-                    .quietClickable { onOpenScale() },
+                    .width(gear + GEAR_GAP + Layout.statusBarPaddingH)
+                    .quietClickable { onOpenSettings() }
+                    .padding(end = Layout.statusBarPaddingH),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Icon(
@@ -1371,6 +1412,19 @@ fun ConnectionStatusBar(
                     tint = Color(0xFF9E9894),
                     modifier = Modifier.size(gear),
                 )
+                if (updateWaiting) {
+                    // Note(yoochan.kim): ringed in the bar's own colour, so it stands off the gear's teeth
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = gear * 0.12f, y = (Layout.statusBarHeight - gear) / 2 - gear * 0.06f)
+                            .size(gear * 0.5f)
+                            .background(Color(0xff3B3A3A), CircleShape)
+                            .padding(gear * 0.065f)
+                            .background(UPDATE_YELLOW, CircleShape)
+                            .semantics { contentDescription = "새 버전 있음" },
+                    )
+                }
             }
         }
     }

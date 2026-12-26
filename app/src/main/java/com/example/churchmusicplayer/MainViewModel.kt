@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.churchmusicplayer.data.*
+import com.example.churchmusicplayer.update.AppUpdater
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
@@ -86,6 +87,12 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
      */
     val consoleInputs: StateFlow<List<ConsoleInput>> = state.mapState { readConsoleInputs(it) }
 
+    /** The version of this app, for this kind of device, that the server has to give. */
+    val release: StateFlow<AppRelease> = state.mapState { readRelease(it) }
+
+    /** Note(yoochan.kim): here rather than on the settings page, so leaving the page does not stop it. */
+    val updater = AppUpdater(app, viewModelScope)
+
     // Note(yoochan.kim): a drag fires per pixel; the device wants only the latest
     private val volumeWrites = MutableSharedFlow<Int>(
         extraBufferCapacity = 1,
@@ -155,6 +162,7 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         super.onCleared()
         socketManager.disconnect()
+        updater.close()
     }
 
     private fun <T, R> StateFlow<T>.mapState(transform: (T) -> R): StateFlow<R> =
@@ -200,6 +208,12 @@ private fun readConsoleInputs(state: JSONObject): List<ConsoleInput> {
             db = if (known) read!!.optDouble("db", 0.0) else 0.0,
         )
     }
+}
+
+private fun readRelease(state: JSONObject): AppRelease {
+    val mine = state.optJSONObject(Protocol.Attribute.APP_VERSIONS)?.optJSONObject(BuildConfig.FLAVOR)
+    if (mine?.optString("kind") != "known") return AppRelease.Unknown
+    return AppRelease.Known(mine.optInt("versionCode"), mine.optString("versionName"))
 }
 
 private fun readFlow(state: JSONObject): FlowStatus {

@@ -1,5 +1,7 @@
 package com.example.churchmusicplayer.data
 
+import com.example.churchmusicplayer.BuildConfig
+
 /**
  * The media server's wire protocol, v1.
  *
@@ -39,6 +41,7 @@ object Protocol {
         const val FLOW = "flow"
         const val CONSOLE = "console"
         const val CLOCK_OFFSET = "clockOffsetSec"
+        const val APP_VERSIONS = "appVersions"
     }
 
     object Command {
@@ -84,6 +87,14 @@ data class Song(val id: String, val title: String)
 sealed interface Helpline {
     data object Unknown : Helpline
     data class Known(val name: String, val phone: String) : Helpline
+}
+
+/** The version of this app the server has to give, or that it cannot say. */
+sealed interface AppRelease {
+    data object Unknown : AppRelease
+    data class Known(val versionCode: Int, val versionName: String) : AppRelease {
+        val isNewer get() = versionCode > BuildConfig.VERSION_CODE
+    }
 }
 
 /**

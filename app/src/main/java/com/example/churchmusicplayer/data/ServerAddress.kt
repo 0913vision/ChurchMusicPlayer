@@ -21,6 +21,9 @@ object ServerAddress {
     fun of(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: fromBuild
 
+    /** The address as a person would say it. */
+    fun shown(context: Context): String = of(context).removePrefix("http://").removeSuffix("/")
+
     fun set(context: Context, url: String) {
         val cleaned = normalize(url)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
