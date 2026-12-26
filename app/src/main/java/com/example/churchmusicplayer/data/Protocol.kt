@@ -38,10 +38,12 @@ object Protocol {
         const val IS_ADMIN = "isAdmin"
         const val FLOW = "flow"
         const val CONSOLE = "console"
+        const val CLOCK_OFFSET = "clockOffsetSec"
     }
 
     object Command {
         const val ENABLE_CONSOLE_INPUT = "enableConsoleInput"
+        const val SET_CONSOLE_INPUT_LEVEL = "setConsoleInputLevel"
         const val INITIALIZE_CONSOLE = "initializeConsole"
         const val PROVE_DEVICE = "proveDevice"
     }

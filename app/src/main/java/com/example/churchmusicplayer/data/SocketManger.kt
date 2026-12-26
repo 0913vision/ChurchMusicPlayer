@@ -1,5 +1,6 @@
 package com.example.churchmusicplayer.data
 
+import android.os.SystemClock
 import com.example.churchmusicplayer.BuildConfig
 import io.socket.client.IO
 import io.socket.client.Socket
@@ -9,8 +10,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private const val CONNECT_TIMEOUT_MS = 45_000L
+private const val TIME_TIMEOUT_MS = 5_000
 private const val PING_CHECK_INTERVAL_MS = 15_000L
 private const val PING_SILENCE_LIMIT_MS = 45_000L
 private const val GRACE_PERIOD_MS = 3_000L
@@ -29,7 +33,11 @@ private const val GRACE_PERIOD_MS = 3_000L
  *   effect on the next attempt rather than the next launch.
  * @param clientName what this device calls itself, for the admin to read.
  */
-class SocketManager(private val serverUrl: () -> String, private val clientName: String) {
+class SocketManager(
+    private val serverUrl: () -> String,
+    private val clientName: String,
+    private val clock: ChurchClock,
+) {
     private lateinit var socket: Socket
     private var isInitialized = false
     private var lastPingTime: Long = 0
@@ -103,9 +111,11 @@ class SocketManager(private val serverUrl: () -> String, private val clientName:
     private fun registerHandlers(target: Socket) {
         fun stale(): Boolean = !::socket.isInitialized || socket !== target
 
-        target.on(Protocol.S2C.PING) {
+        target.on(Protocol.S2C.PING) { args ->
             if (stale()) return@on
             lastPingTime = System.currentTimeMillis()
+            val beat = args.firstOrNull() as? JSONObject ?: return@on
+            clock.sync(beat.optString("at"), beat.optDouble("offsetSec", 0.0))
         }
 
         target.on(Socket.EVENT_CONNECT) {
@@ -138,6 +148,8 @@ class SocketManager(private val serverUrl: () -> String, private val clientName:
             if (info.accepted && deviceKey != null && challenge.isNotEmpty() && info.supportsCommand(Protocol.Command.PROVE_DEVICE)) {
                 DeviceKey.sign(challenge)?.let { invoke(Protocol.Command.PROVE_DEVICE, JSONObject().put("signature", it)) }
             }
+            // Note(yoochan.kim): the heartbeat is 30s apart, so the clock asks once as it connects rather than sitting empty until then.
+            if (info.accepted) coroutineScope.launch { askTime() }
         }
 
         target.on(Protocol.S2C.STATE) { args ->
@@ -191,6 +203,31 @@ class SocketManager(private val serverUrl: () -> String, private val clientName:
 
     fun clearRejection() {
         _rejection.value = null
+    }
+
+    /**
+     * Church time from the server's `GET /time`, counted as heard halfway
+     * through the round trip. A server from before it simply leaves the clock
+     * to the next heartbeat.
+     */
+    private fun askTime() {
+        try {
+            val connection = URL(serverUrl() + "time").openConnection() as HttpURLConnection
+            connection.connectTimeout = TIME_TIMEOUT_MS
+            connection.readTimeout = TIME_TIMEOUT_MS
+            val sentAt = SystemClock.elapsedRealtime()
+            val body = try {
+                if (connection.responseCode != 200) return
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                connection.disconnect()
+            }
+            val heardAt = (sentAt + SystemClock.elapsedRealtime()) / 2
+            val answer = JSONObject(body)
+            clock.sync(answer.optString("churchTime"), answer.optDouble("offsetSec", 0.0), heardAt)
+        } catch (_: Exception) {
+            // Nothing to say: the next heartbeat sets the clock.
+        }
     }
 
     private fun startPingCheck() {

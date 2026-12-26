@@ -47,6 +47,15 @@ data class LayoutSpec(
     val consoleButtonText: TextUnit,
     val consoleButtonGap: Dp,
     val consoleButtonPaddingV: Dp,
+    /** Three keys to a row: each name over what it is doing, as large as the two keys' words were */
+    val consoleTrioText: TextUnit,
+    val consoleTrioGap: Dp,
+    val consoleTrioMinHeight: Dp,
+    /** A little more under a key's words than over them, as the mockup draws it */
+    val consoleTrioPadTop: Dp,
+    val consoleTrioPadBottom: Dp,
+    /** The level sheet is the phone's drawing, this many times over */
+    val sheetScale: Float,
     val volumeText: TextUnit,
     val transportGap: Dp,
     val playButtonSize: Dp,
@@ -88,6 +97,12 @@ private val COMPACT = LayoutSpec(
     consoleButtonText = 20.sp,
     consoleButtonGap = 20.dp,
     consoleButtonPaddingV = 4.dp,
+    consoleTrioText = 20.sp,
+    consoleTrioGap = 10.dp,
+    consoleTrioMinHeight = 72.dp,
+    consoleTrioPadTop = 6.dp,
+    consoleTrioPadBottom = 10.dp,
+    sheetScale = 1f,
     volumeText = 110.sp,
     transportGap = 30.dp,
     playButtonSize = 80.dp,
@@ -129,6 +144,12 @@ private val MEDIUM = LayoutSpec(
     consoleButtonText = 30.sp,
     consoleButtonGap = 28.dp,
     consoleButtonPaddingV = 10.dp,
+    consoleTrioText = 30.sp,
+    consoleTrioGap = 15.dp,
+    consoleTrioMinHeight = 108.dp,
+    consoleTrioPadTop = 9.dp,
+    consoleTrioPadBottom = 15.dp,
+    sheetScale = 1.5f,
     volumeText = 170.sp,
     transportGap = 44.dp,
     playButtonSize = 130.dp,
@@ -170,6 +191,12 @@ private val EXPANDED = LayoutSpec(
     consoleButtonText = 34.sp,
     consoleButtonGap = 28.dp,
     consoleButtonPaddingV = 8.dp,
+    consoleTrioText = 34.sp,
+    consoleTrioGap = 17.dp,
+    consoleTrioMinHeight = 122.dp,
+    consoleTrioPadTop = 10.dp,
+    consoleTrioPadBottom = 17.dp,
+    sheetScale = 1.7f,
     volumeText = 190.sp,
     transportGap = 48.dp,
     playButtonSize = 150.dp,
@@ -222,6 +249,12 @@ object Layout {
     val consoleButtonText: TextUnit @Composable get() = spec.consoleButtonText * LocalUiScale.current
     val consoleButtonGap get() = spec.consoleButtonGap
     val consoleButtonPaddingV get() = spec.consoleButtonPaddingV
+    val consoleTrioText: TextUnit @Composable get() = spec.consoleTrioText * LocalUiScale.current
+    val consoleTrioGap get() = spec.consoleTrioGap
+    val consoleTrioMinHeight get() = spec.consoleTrioMinHeight
+    val consoleTrioPadTop get() = spec.consoleTrioPadTop
+    val consoleTrioPadBottom get() = spec.consoleTrioPadBottom
+    val sheetScale get() = spec.sheetScale
     val volumeText: TextUnit @Composable get() = spec.volumeText * LocalUiScale.current
     val transportGap get() = spec.transportGap
     val playButtonSize get() = spec.playButtonSize

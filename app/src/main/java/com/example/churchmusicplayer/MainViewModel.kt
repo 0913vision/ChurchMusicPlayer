@@ -11,12 +11,18 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private const val VOLUME_WRITE_INTERVAL_MS = 80L
+// Note(yoochan.kim): the protocol's own pace for a console drag
+private const val LEVEL_WRITE_INTERVAL_MS = 100L
 
 @OptIn(FlowPreview::class)
 class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     // Note(yoochan.kim): the address is a setting on this device, not a fact
     // about the app — see ServerAddress
-    private val socketManager = SocketManager({ ServerAddress.of(app) }, DeviceName.of(app))
+    private val churchClock = ChurchClock()
+    private val socketManager = SocketManager({ ServerAddress.of(app) }, DeviceName.of(app), churchClock)
+
+    /** Church time, once the server has said it. */
+    val clock: StateFlow<ChurchClock.Anchor?> = churchClock.anchor
 
     val connectionStatus = socketManager.connectionStatus
     val rejection = socketManager.rejection
@@ -86,6 +92,11 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
+    private val levelWrites = MutableSharedFlow<Pair<String, Double>>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
     init {
         viewModelScope.launch { socketManager.initSocket() }
         viewModelScope.launch {
@@ -93,10 +104,28 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
                 socketManager.write(Protocol.Attribute.VOLUME, it)
             }
         }
+        viewModelScope.launch {
+            levelWrites.sample(LEVEL_WRITE_INTERVAL_MS).collect { (input, db) ->
+                socketManager.invoke(
+                    Protocol.Command.SET_CONSOLE_INPUT_LEVEL,
+                    JSONObject().put("input", input).put("db", db),
+                )
+            }
+        }
+        viewModelScope.launch {
+            state.collect { all ->
+                if (all.has(Protocol.Attribute.CLOCK_OFFSET)) churchClock.setOffset(all.optDouble(Protocol.Attribute.CLOCK_OFFSET))
+            }
+        }
     }
 
     fun changeVolume(newVolume: Int) {
         volumeWrites.tryEmit(newVolume)
+    }
+
+    /** Moves an adjustable input's fader, in dB as the desk shows it; −90 is its −∞. */
+    fun setConsoleInputLevel(input: String, db: Double) {
+        levelWrites.tryEmit(input to db)
     }
 
     fun togglePlayback() {
@@ -142,13 +171,16 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 /**
  * One console input as the server describes it: its id, the name to show, and
  * what the desk last answered. `known` is false while the desk is silent, which
- * is a different thing from being off.
+ * is a different thing from being off. An adjustable one is an input a person
+ * sets the level of, and `db` is where the desk says its fader is.
  */
 data class ConsoleInput(
     val id: String,
     val label: String,
     val known: Boolean = false,
     val on: Boolean = false,
+    val adjustable: Boolean = false,
+    val db: Double = 0.0,
 )
 
 private fun readConsoleInputs(state: JSONObject): List<ConsoleInput> {
@@ -164,6 +196,8 @@ private fun readConsoleInputs(state: JSONObject): List<ConsoleInput> {
             label = entry.optString("label").ifEmpty { id },
             known = known,
             on = known && read!!.optBoolean("on"),
+            adjustable = entry.optBoolean("adjustable"),
+            db = if (known) read!!.optDouble("db", 0.0) else 0.0,
         )
     }
 }

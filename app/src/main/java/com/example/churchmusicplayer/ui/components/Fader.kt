@@ -19,7 +19,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import com.example.churchmusicplayer.ui.Layout
-import com.example.churchmusicplayer.ui.LocalUiScale
 import kotlin.math.roundToInt
 
 @Composable
@@ -33,11 +32,9 @@ fun Fader(
     var thumbHeight by remember { mutableStateOf(0) }
     var isDragging by remember { mutableStateOf(false) }
     var dragOffset by remember { mutableStateOf(0f) }
-    // Note(yoochan.kim): the fader grows with the app zoom, but at half its
-    // pace — like the volume number, it is already large enough that following
-    // the type step for step makes it loom. The drag maths are safe either way,
-    // since they work from the measured pixel sizes.
-    val uiScale = 1f + (LocalUiScale.current - 1f) / 2f
+    // Note(yoochan.kim): the fader keeps its size whatever the app's zoom: it is not
+    // type, and a key that grew with the type only took travel from the track (the
+    // user, 2026-12-18: "글자가 커진다 해서 페이더 막대가 커지는 게 좀 이상한데").
 
     Box(
         modifier = modifier
@@ -53,7 +50,7 @@ fun Fader(
         // Fader track
         Box(
             modifier = Modifier
-                .width(Layout.faderTrackWidth * uiScale)
+                .width(Layout.faderTrackWidth)
                 .fillMaxHeight()
                 .align(Alignment.Center)
                 .background(Color.DarkGray)
@@ -68,8 +65,8 @@ fun Fader(
 
         Card(
             modifier = Modifier
-                .width(Layout.faderThumbWidth * uiScale)
-                .height(Layout.faderThumbHeight * uiScale)
+                .width(Layout.faderThumbWidth)
+                .height(Layout.faderThumbHeight)
 //                .shadow(1.dp)
                 .align(Alignment.TopCenter)
                 .offset { IntOffset(0, thumbOffset.roundToInt()) }
@@ -78,7 +75,7 @@ fun Fader(
                 }
                 .shadow(
                     elevation = 16.dp,
-                    shape = RoundedCornerShape(10.dp * uiScale),
+                    shape = RoundedCornerShape(10.dp),
                     clip = false,
                     ambientColor = Color.Black,
                     spotColor = Color.Black
@@ -95,9 +92,7 @@ fun Fader(
                     onDragStarted = { isDragging = true },
                     onDragStopped = { isDragging = false }
                 ),
-            // Note(yoochan.kim): the corner and the grip scale with the thumb —
-            // a fixed radius on a bigger key makes the same shape look sharper
-            shape = RoundedCornerShape(10.dp * uiScale),
+            shape = RoundedCornerShape(10.dp),
             colors = CardDefaults.cardColors(
                 // processing이 true면 회색으로 변경하고 투명도 추가
                 containerColor = if (!processing) Color.White else Color.Gray.copy(alpha = 0.6f)
@@ -109,9 +104,9 @@ fun Fader(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
-                        .width(Layout.faderThumbWidth * uiScale / 2)
-                        .height(5.dp * uiScale)
-                        .background(Color(0xFFB9B4B2), RoundedCornerShape(2.dp * uiScale))
+                        .width(Layout.faderThumbWidth / 2)
+                        .height(5.dp)
+                        .background(Color(0xFFB9B4B2), RoundedCornerShape(2.dp))
                 )
             }
         }

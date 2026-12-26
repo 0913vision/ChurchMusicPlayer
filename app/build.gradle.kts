@@ -26,8 +26,8 @@ android {
         targetSdk = 34
         // Both 1.0 and 1.2.0 went out as versionCode 1 — the name was only ever
         // written in the footer. This is the first release numbered in one place.
-        versionCode = 3
-        versionName = "1.4.0"
+        versionCode = 4
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

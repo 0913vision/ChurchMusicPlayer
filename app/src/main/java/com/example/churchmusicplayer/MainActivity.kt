@@ -36,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -53,8 +54,17 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,8 +81,14 @@ import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.LocalUiScale
 import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldWords
+import com.example.churchmusicplayer.data.ChurchClock
+import com.example.churchmusicplayer.ui.components.DarkClock
 import com.example.churchmusicplayer.ui.components.Fader
+import com.example.churchmusicplayer.ui.components.LevelSheet
 import com.example.churchmusicplayer.ui.components.StatusOverlay
+import com.example.churchmusicplayer.ui.components.clockText
+import com.example.churchmusicplayer.ui.components.levelText
+import com.example.churchmusicplayer.ui.components.rememberChurchTime
 import com.example.churchmusicplayer.ui.components.consoleHold
 import com.example.churchmusicplayer.ui.components.disconnectedNotice
 import com.example.churchmusicplayer.ui.components.lockedNotice
@@ -97,8 +113,17 @@ private const val TOGETHER_MS = 300L
 private const val LEFT_COLUMN = 0.75f
 private const val RIGHT_COLUMN = 1f
 
+/** How tall the volume number's figures stand, as a share of its type size (Roboto's 0.711, and a little air) */
+private const val FIGURE_HEIGHT = 0.72f
+
+/** The least of its column's width the record's cell gives way to, when the fader needs the room */
+private const val RECORD_MIN_SHARE = 0.6f
+
 /** Most of its column the song list may take before it starts scrolling */
 private const val SONG_LIST_SHARE = 0.5f
+
+/** How much of its column a song key takes, the rest left between it and the record */
+private const val SONG_KEY_SHARE = 0.95f
 
 /** The bar that appears beside a song list with more in it than fits */
 private val SCROLL_HINT_WIDTH = 5.dp
@@ -266,6 +291,9 @@ fun MainScreen(
 
     var showScale by remember { mutableStateOf(false) }
     var showAddress by remember { mutableStateOf(false) }
+    var showClock by remember { mutableStateOf(false) }
+    // The input whose level sheet is open, by id, so it follows the desk's answers.
+    var levelOf by remember { mutableStateOf<String?>(null) }
 
     val volume by viewModel.volume.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
@@ -281,7 +309,12 @@ fun MainScreen(
     val helpline by viewModel.helpline.collectAsState()
     val rejection by viewModel.rejection.collectAsState()
     val consoleInputs by viewModel.consoleInputs.collectAsState()
+    val clock by viewModel.clock.collectAsState()
 
+    val disconnected = connectionStatus !is ConnectionStatus.Connected &&
+        connectionStatus !is ConnectionStatus.GracePeriod
+
+    Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -299,6 +332,8 @@ fun MainScreen(
                 onOpenScale = { showScale = true },
                 // Note(yoochan.kim): a device granted admin works through the gate, and only says it is closed (the user, 2026-12-11).
                 gateClosed = adminLocked && isAdmin,
+                clock = clock,
+                onOpenClock = { showClock = true },
             )
         }
 
@@ -330,6 +365,7 @@ fun MainScreen(
                 consoleInputs = consoleInputs,
                 onEnableConsole = { viewModel.enableConsoleInput(it) },
                 onInitializeConsole = { viewModel.initializeConsole() },
+                onOpenLevel = { levelOf = it },
             )
             }
 
@@ -346,8 +382,6 @@ fun MainScreen(
                     Intent(Intent.ACTION_VIEW, Uri.parse(ServerAddress.of(context) + "apk/" + BuildConfig.FLAVOR))
                 )
             }
-            val disconnected = connectionStatus !is ConnectionStatus.Connected &&
-                connectionStatus !is ConnectionStatus.GracePeriod
             when {
                 connectionStatus is ConnectionStatus.Outdated -> StatusOverlay(outdatedNotice(openDownload), helpline)
                 // Note(yoochan.kim): the address belongs here, not in settings —
@@ -358,6 +392,25 @@ fun MainScreen(
         }
 
         Footer()
+    }
+
+    // Note(yoochan.kim): the sheet goes with whatever takes the panel away — a lost
+    // link, a closed gate, the desk falling silent — since nothing it sends would land.
+    val levelInput = consoleInputs.firstOrNull { it.id == levelOf && it.adjustable }
+    val panelOpen = !disconnected && !(adminLocked && !isAdmin) && consoleInputs.any { it.known }
+    LaunchedEffect(levelInput == null, panelOpen) {
+        if (levelInput == null || !panelOpen) levelOf = null
+    }
+    if (levelInput != null && panelOpen) {
+        LevelSheet(
+            input = levelInput,
+            onLevel = { viewModel.setConsoleInputLevel(levelInput.id, it) },
+            onEnable = { viewModel.enableConsoleInput(levelInput.id) },
+            onDismiss = { levelOf = null },
+        )
+    }
+
+    if (showClock) DarkClock(anchor = clock, onDismiss = { showClock = false })
     }
 
     // Note(yoochan.kim): a refusal is a passing message like any other, so it
@@ -613,6 +666,7 @@ fun MainContent(
     consoleInputs: List<ConsoleInput>,
     onEnableConsole: (String) -> Unit,
     onInitializeConsole: () -> Unit,
+    onOpenLevel: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier.padding(
@@ -630,14 +684,21 @@ fun MainContent(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            Column(modifier = Modifier.weight(LEFT_COLUMN)) {
-                // The record is round, so its cell is square — a size it can
-                // work out from the column's width alone, on a phone or a
-                // tablet, without asking what the other column is doing.
+            BoxWithConstraints(modifier = Modifier.weight(LEFT_COLUMN)) {
+            // The record is round, so its cell is square — a size it can
+            // work out from the column's width alone, on a phone or a
+            // tablet, without asking what the other column is doing.
+            // Note(yoochan.kim): unless the fader under it would fall short of
+            // its floor, as with the largest type on a short phone: then the
+            // record gives way, down to three fifths of the column, and keeps
+            // to its smaller cell (the user, 2026-12-18).
+            val faderFloor = Layout.faderMinHeight
+            val record = minOf(maxWidth, maxOf(maxWidth * RECORD_MIN_SHARE, maxHeight - faderFloor))
+            Column(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f)
+                        .height(record)
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -651,7 +712,7 @@ fun MainContent(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .heightIn(min = Layout.faderMinHeight),
+                        .heightIn(min = faderFloor),
                     contentAlignment = Alignment.Center,
                 ) {
                     Fader(
@@ -660,6 +721,7 @@ fun MainContent(
                         processing = processing,
                     )
                 }
+            }
             }
 
             // Note(yoochan.kim): songs are added by editing the manifest, so
@@ -706,6 +768,7 @@ fun MainContent(
                 inputs = consoleInputs,
                 onEnable = onEnableConsole,
                 onInitialize = onInitializeConsole,
+                onOpenLevel = onOpenLevel,
             )
         }
     }
@@ -723,6 +786,7 @@ fun ToggleConsoleButton(
     inputs: List<ConsoleInput>,
     onEnable: (String) -> Unit,
     onInitialize: () -> Unit,
+    onOpenLevel: (String) -> Unit,
 ) {
     val tap = rememberTap()
     val say = rememberToast()
@@ -833,9 +897,13 @@ fun ToggleConsoleButton(
         return
     }
 
-    // Note(yoochan.kim): two to a row whatever the count, so a third input wraps
-    // instead of squeezing the names of the first two. Rows share one gap
-    // between them, so wrapping costs the fader as little height as possible.
+    // Note(yoochan.kim): three to a row once there are three, each its name over what
+    // it is doing, so a third input takes no row of its own from the fader (the user
+    // picked 가, 2026-12-18). Rows share one gap between them, so a fourth wrapping
+    // costs the fader as little height as possible.
+    val trio = inputs.size >= 3
+    val perRow = if (trio) 3 else 2
+    val trioText = trioTextSize(inputs)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -843,16 +911,33 @@ fun ToggleConsoleButton(
             .consoleHold(bounds = bounds.toMap(), holdMs = HOLD_MS, graceMs = TOGETHER_MS, onHold = resolve),
         verticalArrangement = Arrangement.spacedBy(Layout.consoleButtonPaddingV),
     ) {
-        // Note(yoochan.kim): the screen is two columns — the record over the
-        // fader on the left, the songs over the transport on the right — and
+        // Note(yoochan.kim): with two, the screen is two columns — the record over
+        // the fader on the left, the songs over the transport on the right — and
         // this row is the third floor of the same building, so it takes the
-        // same widths rather than splitting itself evenly.
-        inputs.chunked(2).forEach { pair ->
+        // same widths rather than splitting itself evenly. Three split evenly.
+        inputs.chunked(perRow).forEach { pair ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Layout.consoleButtonGap),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(if (trio) Layout.consoleTrioGap else Layout.consoleButtonGap),
             ) {
                 pair.forEachIndexed { index, input ->
+                    val weight = if (trio) 1f else if (index == 0) LEFT_COLUMN else RIGHT_COLUMN
+                    if (input.adjustable) {
+                        // Note(yoochan.kim): its level is set in a sheet, so a press opens that
+                        // and it takes no part in the held press.
+                        LevelKey(
+                            input = input,
+                            stacked = trio,
+                            textSize = trioText,
+                            modifier = Modifier
+                                .weight(weight)
+                                .fillMaxHeight()
+                                .onGloballyPositioned { bounds.remove(input.id) },
+                        ) { onOpenLevel(input.id) }
+                        return@forEachIndexed
+                    }
                     val waiting = pending == input.id
                     ConsoleButton(
                         // Note(yoochan.kim): the state is one word to the line
@@ -863,13 +948,16 @@ fun ToggleConsoleButton(
                         // The longest thing this button can ever say, so it is
                         // that tall from the first frame and never resizes.
                         widest = "${unbreakable(input.label)} 켜져 있음",
+                        stacked = if (trio) input.label to (if (input.on) "켜져 있음" else "켜기") else null,
+                        textSize = trioText,
                         enabled = !waiting && !input.on,
                         // Note(yoochan.kim): red is the desk saying "off", and
                         // while a press is in flight the desk has not answered
                         // yet — so it says nothing.
                         alert = input.known && !input.on && !waiting,
                         modifier = Modifier
-                            .weight(if (index == 0) LEFT_COLUMN else RIGHT_COLUMN)
+                            .weight(weight)
+                            .fillMaxHeight()
                             // Only a button the desk says is already on takes
                             // part: a press on it means nothing else.
                             .onGloballyPositioned { placed ->
@@ -885,11 +973,104 @@ fun ToggleConsoleButton(
                         pending = input.id
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(RIGHT_COLUMN))
+                repeat(perRow - pair.size) { gap ->
+                    Spacer(Modifier.weight(if (trio) 1f else if (pair.size + gap == 0) LEFT_COLUMN else RIGHT_COLUMN))
+                }
             }
         }
     }
 }
+
+/**
+ * A key's face in a row of three: its name, and under it what it is doing.
+ *
+ * Note(yoochan.kim): the words sit in the middle of their key, whatever the keys
+ * beside it hold. A name on one line next to names on two is centred, not pinned
+ * over its state to line the states up (the user, 2026-12-18: "외부입력 글자
+ * 자체는 수직 정렬을 맞춰 줘야 하는 거 아냐? 0dB까진 아니어도"). The state is one
+ * phrase and never parts, and the longest state is drawn invisibly underneath, so
+ * the key keeps its height when it goes from 켜기 to 켜져 있음. The space between
+ * name and state grows with the type, so the two still read as two things when
+ * the name wraps.
+ */
+@Composable
+private fun StackedLabel(
+    name: String,
+    state: String,
+    widestState: String,
+    size: TextUnit,
+    stateColor: Color = Color.Unspecified,
+) {
+    val ui = LocalUiScale.current
+    val plain = LocalTextStyle.current.copy(
+        fontSize = size,
+        lineHeight = size * 1.2f,
+        textAlign = TextAlign.Center,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(weldWords(name), style = plain)
+        Spacer(Modifier.height(2.dp + 6.dp * (ui - 1f).coerceAtLeast(0f)))
+        Box(contentAlignment = Alignment.Center) {
+            Text(weldWords(unbreakable(widestState)), style = plain, color = Color.Transparent)
+            Text(weldWords(unbreakable(state)), style = plain, color = stateColor)
+        }
+    }
+}
+
+/** A key in a row of three keeps this little to its sides, so its words have the width. */
+private val TRIO_SIDE = 3.dp
+
+/**
+ * The mockup's padding for a key in a row of three: a little more under the words than
+ * over them.
+ */
+@Composable
+private fun trioPadding(): PaddingValues =
+    PaddingValues(start = TRIO_SIDE, end = TRIO_SIDE, top = Layout.consoleTrioPadTop, bottom = Layout.consoleTrioPadBottom)
+
+/**
+ * The size of the words on a row of three keys: the old two keys' size, unless a word
+ * would not fit a key's width whole.
+ *
+ * Note(yoochan.kim): most of the people at this panel read with presbyopia (the user,
+ * 2026-12-18: "대부분 노안이셔서 글자 작으면 좀 불편해하심"), so the words are as large as
+ * the keys can hold. A name may take two lines and the state keeps one, but no word is
+ * ever cut; only when one would be, at the largest type on a narrow phone, does the
+ * whole row step down to the size where it fits, and no further.
+ */
+@Composable
+private fun trioTextSize(inputs: List<ConsoleInput>): TextUnit {
+    val wanted = Layout.consoleTrioText
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = wanted)
+    val screen = LocalConfiguration.current.screenWidthDp.dp
+    val row = minOf(screen, Layout.contentMaxWidth) - Layout.screenPaddingH * 2
+    val inner = (row - Layout.consoleTrioGap * 2) / 3 - TRIO_SIDE * 2
+    val units = remember(inputs) {
+        inputs.flatMap { input ->
+            val states = if (input.adjustable) listOf("응답 없음", "−60 dB") else listOf("켜져 있음", "켜기")
+            input.label.split(" ") + states
+        }
+    }
+    fun widthOf(text: String): Int = measurer.measure(unbreakable(text), style, maxLines = 1, softWrap = false).size.width
+    val widest = remember(units, style, density) { units.maxOfOrNull(::widthOf) ?: 0 }
+    val longestName = remember(inputs, style, density) { inputs.maxOfOrNull { widthOf(it.label) } ?: 0 }
+    val room = with(density) { inner.toPx() }
+    // Note(yoochan.kim): a name takes one line if a size at most an eighth smaller lets it,
+    // since a second line makes every key in the row a line taller (the user, 2026-12-18:
+    // "버튼 높이가 좀 쓸데없이 높아 보이는데" — 99 dp at 보통 with 목사님 마이크 on two
+    // lines). Past that the size is kept and the name wraps: larger type is what 크게 is for.
+    val oneLine = if (longestName > room) room / longestName * 0.98f else 1f
+    val wordsWhole = if (widest > room) room / widest * 0.97f else 1f
+    val share = minOf(wordsWhole, if (oneLine >= ONE_LINE_GIVE) oneLine else 1f)
+    return wanted * share
+}
+
+/** How much smaller the keys' words may be set to keep every name on one line. */
+private const val ONE_LINE_GIVE = 0.875f
 
 @Composable
 private fun ConsoleButton(
@@ -898,11 +1079,16 @@ private fun ConsoleButton(
     enabled: Boolean,
     alert: Boolean,
     modifier: Modifier = Modifier,
+    /** In a row of three, the name and the state, drawn one over the other. */
+    stacked: Pair<String, String>? = null,
+    textSize: TextUnit = Layout.consoleTrioText,
     onClick: () -> Unit,
 ) {
     val tap = rememberTap()
     Button(
-        modifier = modifier.padding(vertical = Layout.consoleButtonPaddingV),
+        modifier = modifier
+            .padding(vertical = Layout.consoleButtonPaddingV)
+            .then(if (stacked != null) Modifier.heightIn(min = Layout.consoleTrioMinHeight * LocalUiScale.current) else Modifier),
         onClick = {
             if (enabled) {
                 tap()
@@ -919,9 +1105,18 @@ private fun ConsoleButton(
             disabledContentColor = Color(0xFF9E9894),
         ),
         shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(vertical = 6.dp, horizontal = 8.dp),
+        contentPadding = if (stacked != null) trioPadding() else PaddingValues(vertical = 6.dp, horizontal = 8.dp),
         enabled = enabled
     ) {
+        if (stacked != null) {
+            StackedLabel(
+                name = stacked.first,
+                state = stacked.second,
+                widestState = "켜져 있음",
+                size = textSize,
+            )
+            return@Button
+        }
         // Note(yoochan.kim): the longest wording this button can hold is drawn
         // invisibly underneath, so the height is the tallest it will ever need
         // from the first frame, and the words in view sit centred in it however
@@ -933,6 +1128,56 @@ private fun ConsoleButton(
     }
 }
 
+/**
+ * An input a person sets the level of: its name and where the desk says its fader
+ * is, red like the others while it is off. A press opens its level sheet.
+ */
+@Composable
+private fun LevelKey(
+    input: ConsoleInput,
+    stacked: Boolean,
+    modifier: Modifier = Modifier,
+    textSize: TextUnit = Layout.consoleTrioText,
+    onClick: () -> Unit,
+) {
+    val tap = rememberTap()
+    val off = input.known && !input.on
+    val level = if (input.known) "${levelText(input.db)} dB" else "응답 없음"
+    // Note(yoochan.kim): the grip's grey rather than the sunken keys' — on this raised key the quieter one
+    // only just reads (4.7:1, the reviews 2026-12-18).
+    val levelColor = if (off) Color(0xFFE8A3A3) else Color(0xFFB9B4B2)
+    Button(
+        modifier = modifier
+            .padding(vertical = Layout.consoleButtonPaddingV)
+            .then(if (stacked) Modifier.heightIn(min = Layout.consoleTrioMinHeight * LocalUiScale.current) else Modifier),
+        onClick = {
+            tap()
+            onClick()
+        },
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (off) Color(0xFF3B0404) else Color(0xFF302E2F),
+            contentColor = Color.White,
+            disabledContainerColor = Color(0xFF262425),
+            disabledContentColor = Color(0xFF9E9894),
+        ),
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = if (stacked) trioPadding() else PaddingValues(vertical = 6.dp, horizontal = 8.dp),
+        enabled = input.known,
+    ) {
+        if (stacked) {
+            StackedLabel(
+                name = input.label,
+                state = level,
+                widestState = "응답 없음",
+                size = textSize,
+                stateColor = levelColor,
+            )
+        } else {
+            WrappingLabel("${unbreakable(input.label)} ${unbreakable(level)}", fontSize = Layout.consoleButtonText)
+        }
+    }
+}
+
 @Composable
 private fun WrappingLabel(
     text: String,
@@ -940,6 +1185,7 @@ private fun WrappingLabel(
     align: TextAlign = TextAlign.Center,
     modifier: Modifier = Modifier,
     transparent: Boolean = false,
+    color: Color = Color.Unspecified,
 ) {
     val welded = remember(text) { weldWords(text) }
     Text(
@@ -950,7 +1196,7 @@ private fun WrappingLabel(
         lineHeight = fontSize * 1.15f,
         textAlign = align,
         modifier = modifier,
-        color = if (transparent) Color.Transparent else Color.Unspecified,
+        color = if (transparent) Color.Transparent else color,
     )
 }
 
@@ -961,8 +1207,49 @@ fun ConnectionStatusBar(
     processing: Boolean,
     onOpenScale: () -> Unit,
     gateClosed: Boolean = false,
+    clock: ChurchClock.Anchor? = null,
+    onOpenClock: () -> Unit = {},
 ) {
     var isButtonEnabled by remember { mutableStateOf(true) }
+
+    // Note(yoochan.kim): 연결중 counts as down — a retry that never lands
+    // looks the same as a hang, and waiting it out is not something to
+    // force on someone.
+    val linkDown = status is ConnectionStatus.Disconnected ||
+        status is ConnectionStatus.Error ||
+        status is ConnectionStatus.Connecting
+    val connected = status is ConnectionStatus.Connected || status is ConnectionStatus.GracePeriod
+
+    // Note(yoochan.kim): church time, the seconds smaller (backlog 1, 2026-12-11); a press
+    // shows it alone, large, on black. Nothing until the server has said it, and nothing
+    // while the link is down, when 다시 연결하기 needs the room.
+    val ticking = rememberChurchTime(clock)
+    val now = if (linkDown) null else ticking
+    // Note(yoochan.kim): it is already large, so it follows the app's zoom at half pace, as the volume number does.
+    val ui = LocalUiScale.current
+    val clockSize = Layout.statusText / ui * (1f + (ui - 1f) / 2f)
+    val clockKey: (@Composable (Boolean) -> Unit)? = now?.let { at ->
+        { withSeconds ->
+            Box(
+                modifier = Modifier
+                    .height(Layout.statusBarHeight)
+                    .quietClickable { onOpenClock() }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    clockText(at, main = clockSize * 1.2f, seconds = clockSize * 0.85f, secondsColor = BAR_SECONDS, withSeconds = withSeconds),
+                    color = Color.White,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    // Note(yoochan.kim): figures sit higher in their line than Hangul does, so
+                    // the clock comes down a little to stand level with 연결됨 (measured).
+                    modifier = Modifier.offset(y = clockSize.value.dp * 0.06f),
+                )
+            }
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -970,59 +1257,75 @@ fun ConnectionStatusBar(
             .height(Layout.statusBarHeight)
             .background(Color(0xff3B3A3A))
             .padding(horizontal = Layout.statusBarPaddingH),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(Layout.statusDotSize)
-                    .background(
-                        when (status) {
-                            is ConnectionStatus.Connected, is ConnectionStatus.GracePeriod -> Color(0xFF4CAF50)
-                            is ConnectionStatus.Connecting -> Color(0xFFFFC107)
-                            is ConnectionStatus.Disconnected, is ConnectionStatus.Error,
-                            is ConnectionStatus.Outdated -> Color(0xFFF44336)
-                        },
-                        shape = CircleShape
+        StatusLine(
+            modifier = Modifier.weight(1f),
+            words = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(Layout.statusDotSize)
+                            .background(
+                                when (status) {
+                                    is ConnectionStatus.Connected, is ConnectionStatus.GracePeriod -> Color(0xFF4CAF50)
+                                    is ConnectionStatus.Connecting -> Color(0xFFFFC107)
+                                    is ConnectionStatus.Disconnected, is ConnectionStatus.Error,
+                                    is ConnectionStatus.Outdated -> Color(0xFFF44336)
+                                },
+                                shape = CircleShape
+                            )
                     )
-            )
-            Text(
-                text = when (status) {
-                    is ConnectionStatus.Connected, is ConnectionStatus.GracePeriod ->
-                        if (processing) "연결됨 (작업 처리 중)" else "연결됨"
-                    is ConnectionStatus.Connecting -> "연결중"
-                    is ConnectionStatus.Disconnected -> "연결 끊김"
-                    is ConnectionStatus.Error -> "오류: ${status.message}"
-                    is ConnectionStatus.Outdated -> "버전이 맞지 않아요"
-                },
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = Layout.statusText,
-            )
-            if (gateClosed) {
-                Text(
-                    text = "방송실 사용 중",
-                    color = Color(0xFF1A1718),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = Layout.statusText * 0.8f,
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .background(Color(0xFFFFC107), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                )
-            }
-        }
-
-        // Note(yoochan.kim): 연결중 counts as down — a retry that never lands
-        // looks the same as a hang, and waiting it out is not something to
-        // force on someone.
-        val linkDown = status is ConnectionStatus.Disconnected ||
-            status is ConnectionStatus.Error ||
-            status is ConnectionStatus.Connecting
+                    Text(
+                        text = when (status) {
+                            is ConnectionStatus.Connected, is ConnectionStatus.GracePeriod -> "연결됨"
+                            is ConnectionStatus.Connecting -> "연결중"
+                            is ConnectionStatus.Disconnected -> "연결 끊김"
+                            is ConnectionStatus.Error -> "오류: ${status.message}"
+                            is ConnectionStatus.Outdated -> "버전이 맞지 않아요"
+                        },
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = Layout.statusText,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (gateClosed) {
+                        Text(
+                            text = "방송실 사용 중",
+                            color = Color(0xFF1A1718),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = Layout.statusText * 0.8f,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .background(Color(0xFFFFC107), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            },
+            more = if (connected && processing) {
+                {
+                    Text(
+                        "(작업 처리 중)",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = Layout.statusText,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            } else null,
+            clock = clockKey?.let { key -> { key(true) } },
+            clockShort = clockKey?.let { key -> { key(false) } },
+        )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (linkDown) {
@@ -1048,6 +1351,7 @@ fun ConnectionStatusBar(
                     }
                 }
             }
+            if (now != null) Spacer(Modifier.width(4.dp))
             // Note(yoochan.kim): the gear never leaves. It is how someone
             // reaches the panel's own settings, and hiding it while the link is
             // down would strand a device exactly when it needs attention.
@@ -1067,6 +1371,63 @@ fun ConnectionStatusBar(
                     tint = Color(0xFF9E9894),
                     modifier = Modifier.size(gear),
                 )
+            }
+        }
+    }
+}
+
+/** The bar's seconds: the grip's grey, which reads on the bar where the panel's quieter grey does not. */
+private val BAR_SECONDS = Color(0xFFB9B4B2)
+
+/** Between the bar's words and its clock, at the least; the clock's own box adds 6 dp to it. */
+private val CLOCK_GAP = 4.dp
+
+/**
+ * The bar's words and its clock, by priority.
+ *
+ * Note(yoochan.kim): the words come first and stay whole. What gives way when the
+ * type is large, in order, is "(작업 처리 중)", then the clock's seconds, then the
+ * clock itself. Before the clock was added, the words had the whole bar to themselves.
+ */
+@Composable
+private fun StatusLine(
+    words: @Composable () -> Unit,
+    more: (@Composable () -> Unit)?,
+    clock: (@Composable () -> Unit)?,
+    clockShort: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val gap = with(LocalDensity.current) { CLOCK_GAP.roundToPx() }
+    androidx.compose.ui.layout.Layout(
+        modifier = modifier,
+        content = {
+            words()
+            Box { more?.invoke() }
+            Box { clock?.invoke() }
+            Box { clockShort?.invoke() }
+        },
+    ) { parts, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val free = loose.copy(maxWidth = Constraints.Infinity)
+        val said = parts[0].measure(loose)
+        val extra = parts[1].measure(free)
+        val full = parts[2].measure(free)
+        val short = parts[3].measure(free)
+        val room = constraints.maxWidth
+        fun fits(vararg widths: Int): Boolean = said.width + widths.sum() <= room
+        val shown: List<Placeable> = when {
+            extra.width > 0 && full.width > 0 && fits(extra.width, gap, full.width) -> listOf(extra, full)
+            full.width > 0 && fits(gap, full.width) -> listOf(full)
+            short.width > 0 && fits(gap, short.width) -> listOf(short)
+            extra.width > 0 && fits(extra.width) -> listOf(extra)
+            else -> emptyList()
+        }
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else maxOf(said.height, full.height)
+        layout(room, height) {
+            said.placeRelative(0, (height - said.height) / 2)
+            if (extra in shown) extra.placeRelative(said.width, (height - extra.height) / 2)
+            shown.filter { it !== extra }.forEach { clockPart ->
+                clockPart.placeRelative(room - clockPart.width, (height - clockPart.height) / 2)
             }
         }
     }
@@ -1094,7 +1455,9 @@ fun RecordVisualization(isPlaying: Boolean, processing: Boolean) {
         }
     }
 
-    val uiScale = LocalUiScale.current
+    // Note(yoochan.kim): it fills its cell whatever the app's zoom. It is not type, and
+    // grown with the type it was drawn past its own cell (the user, 2026-12-18, on the
+    // fader growing: "글자가 커진다 해서 페이더 막대가 커지는 게 좀 이상한데").
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
@@ -1104,8 +1467,6 @@ fun RecordVisualization(isPlaying: Boolean, processing: Boolean) {
             contentDescription = "Record",
             modifier = Modifier.graphicsLayer {
                 rotationZ = rotationAngle
-                scaleX = uiScale
-                scaleY = uiScale
             }
         )
     }
@@ -1137,7 +1498,8 @@ fun SongSelection(
                 .fillMaxWidth()
                 .verticalScroll(scroll),
             verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+            // Note(yoochan.kim): their right edge is the console keys' (the user, 2026-12-26).
+            horizontalAlignment = Alignment.End
         ) {
             choices.forEach { song ->
                 // The tick means "this is what you are hearing". While a flow plays
@@ -1151,7 +1513,7 @@ fun SongSelection(
                         onSongChange(song.id)
                     },
                     modifier = Modifier
-                        .fillMaxWidth(0.9f)
+                        .fillMaxWidth(SONG_KEY_SHARE)
                         .padding(vertical = Layout.songButtonPaddingV),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF302E2F),
@@ -1208,7 +1570,8 @@ fun SongSelection(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .offset(y = maxHeight * (with(density) { scroll.value.toDp() } / content))
+                    // Beside the keys, in the screen's own margin
+                    .offset(x = SCROLL_HINT_WIDTH * 2, y = maxHeight * (with(density) { scroll.value.toDp() } / content))
                     .width(SCROLL_HINT_WIDTH)
                     .height(maxHeight * (maxHeight / content))
                     .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(50)),
@@ -1227,6 +1590,9 @@ fun VolumeAndPlayback(
     canPlay: Boolean,
 ) {
     val tap = rememberTap()
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val columnWidth = maxWidth
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
@@ -1239,11 +1605,29 @@ fun VolumeAndPlayback(
         // Note(yoochan.kim): the key keeps pace with the number above it, at
         // four fifths of its growth, so the pair still reads as one control
         val transportScale = 1f + (uiScale - 1f) / 2f * 0.8f
+        // Note(yoochan.kim): the number takes only the height of its figures, so the room
+        // the font leaves above and below them goes to the key instead; and 100 is
+        // measured, so at the largest type it shrinks to its column rather than
+        // wrapping as 10 / 0.
+        val wanted = MaterialTheme.typography.displayLarge.copy(
+            fontSize = Layout.volumeText * damped,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        val widest = measurer.measure("100", wanted, maxLines = 1, softWrap = false).size.width
+        val room = with(LocalDensity.current) { columnWidth.toPx() }
+        val fit = if (widest > room) room / widest else 1f
+        val style = wanted.copy(fontSize = wanted.fontSize * fit)
         Text(
             text = volume.toString(),
-            style = MaterialTheme.typography.displayLarge.copy(fontSize = Layout.volumeText * damped),
+            style = style,
             color = Color.White,
-            fontWeight = FontWeight.ExtraBold
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.layout { measurable, constraints ->
+                val placed = measurable.measure(constraints)
+                val figures = (style.fontSize.toPx() * FIGURE_HEIGHT).roundToInt()
+                layout(placed.width, figures) { placed.placeRelative(0, figures - placed[FirstBaseline]) }
+            },
         )
         Spacer(modifier = Modifier.height(Layout.transportGap))
         Button(
@@ -1251,7 +1635,12 @@ fun VolumeAndPlayback(
                 tap()
                 onPlaybackToggle()
             },
-            modifier = Modifier.size(Layout.playButtonSize * transportScale),
+            // Note(yoochan.kim): round whatever room is left. With the type at its largest
+            // on a short phone the column can be shorter than the key, which pressed it
+            // into a pill; it shrinks as a circle instead.
+            modifier = Modifier
+                .sizeIn(maxWidth = Layout.playButtonSize * transportScale, maxHeight = Layout.playButtonSize * transportScale)
+                .aspectRatio(1f, matchHeightConstraintsFirst = true),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFF302E2F),
                 disabledContainerColor = Color(0xFF302E2F),
@@ -1265,10 +1654,12 @@ fun VolumeAndPlayback(
             Icon(
                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
-                modifier = Modifier.size(Layout.playIconSize * transportScale),
+                // Note(yoochan.kim): the same share of the key as always, so it shrinks with it.
+                modifier = Modifier.fillMaxSize(Layout.playIconSize / Layout.playButtonSize),
                 tint = if (canPlay && !processing) Color.White else Color.Gray
             )
         }
+    }
     }
 }
 
