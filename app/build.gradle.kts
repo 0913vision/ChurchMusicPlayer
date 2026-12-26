@@ -21,13 +21,15 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.churchmusicplayer"
+        // What Android knows the app by, so it never changes again: another name is
+        // another app. The code's own package (namespace) need not match it.
+        applicationId = "org.lovelightchurch.prayermusic"
         minSdk = 21
         targetSdk = 34
         // Both 1.0 and 1.2.0 went out as versionCode 1 — the name was only ever
         // written in the footer. This is the first release numbered in one place.
-        versionCode = 6
-        versionName = "1.5.2"
+        versionCode = 7
+        versionName = "1.5.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
