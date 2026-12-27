@@ -16,7 +16,12 @@ class Relaunch : BroadcastReceiver() {
         val since = System.currentTimeMillis() - prefs(context).getLong(KEY, 0)
         forget(context)
         if (since !in 0..WITHIN_MS) return
-        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Note(yoochan.kim): Android may bring back the screen it ended as well; that one is used, not a second put over it.
+        context.startActivity(
+            Intent(context, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            ),
+        )
     }
 
     companion object {

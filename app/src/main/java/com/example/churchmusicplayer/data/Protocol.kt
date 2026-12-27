@@ -53,6 +53,7 @@ object Protocol {
         const val INITIALIZE_CONSOLE = "initializeConsole"
         const val PROVE_DEVICE = "proveDevice"
         const val SEND_CHAT = "sendChat"
+        const val CONFIRM_OWN_CHAT = "confirmOwnChat"
     }
 
     object Playback {

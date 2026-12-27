@@ -84,11 +84,19 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ContactStore.last(app))
 
     /** This device's conversation with 방송실. */
-    val chat = Chat(app, viewModelScope) { id, text ->
-        val connected = connectionStatus.value == ConnectionStatus.Connected
-        if (connected) socketManager.invoke(Protocol.Command.SEND_CHAT, JSONObject().put("id", id).put("text", text))
-        connected
-    }
+    val chat = Chat(
+        app, viewModelScope,
+        deliver = { id, text ->
+            val connected = connectionStatus.value == ConnectionStatus.Connected
+            if (connected) socketManager.invoke(Protocol.Command.SEND_CHAT, JSONObject().put("id", id).put("text", text))
+            connected
+        },
+        tellRead = { upTo ->
+            if (ready.value?.supportsCommand(Protocol.Command.CONFIRM_OWN_CHAT) == true) {
+                socketManager.invoke(Protocol.Command.CONFIRM_OWN_CHAT, JSONObject().put("upTo", upTo))
+            }
+        },
+    )
 
     /** False only once the server has said what it does and chat is not in it. */
     val hasChat: StateFlow<Boolean> = ready.mapState { it?.supportsCommand(Protocol.Command.SEND_CHAT) ?: true }

@@ -183,6 +183,8 @@ class SocketManager(
             // Nor is a proof the server did not take: the device stays known by
             // its name, and the person at the panel has nothing to do about it.
             if (target2 == Protocol.Command.PROVE_DEVICE) return@on
+            // Nor what was read: nobody pressed for it.
+            if (target2 == Protocol.Command.CONFIRM_OWN_CHAT) return@on
             // A message refused is said under the message itself.
             if (target2 == Protocol.Command.SEND_CHAT) {
                 _chatRefusals.tryEmit(Unit)

@@ -54,7 +54,6 @@ import com.example.churchmusicplayer.data.Outgoing
 import com.example.churchmusicplayer.quietClickable
 import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.LocalUiScale
-import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldMessage
 import com.example.churchmusicplayer.ui.weldWords
 import kotlinx.coroutines.flow.first
@@ -71,6 +70,9 @@ private const val UNDER = 16f
 /** The most of the page's width one message takes. */
 private const val BUBBLE_SHARE = 0.86f
 
+/** The room after a run of messages, over the little there is between two of one run. */
+private const val TURN_GAP = 13f
+
 /** The reply box grows to this many lines, and then its words scroll. */
 private const val REPLY_LINES = 4
 
@@ -81,7 +83,9 @@ private sealed interface Entry {
     val key: String
 
     data class Day(val label: String, override val key: String) : Entry
-    data class Said(val message: ChatMessage) : Entry { override val key get() = message.id }
+
+    /** [under] is null where the next message goes on from this one, the same side in the same minute. */
+    data class Said(val message: ChatMessage, val under: String?) : Entry { override val key get() = message.id }
     data class Going(val message: Outgoing) : Entry { override val key get() = message.id }
 }
 
@@ -123,13 +127,13 @@ fun ChatPage(
                 modifier = Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = WIDE_MAX).fillMaxWidth(),
                 state = list,
                 reverseLayout = true,
-                contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy((14 + 6 * z).dp, Alignment.Bottom),
+                contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = (18 - TURN_GAP * z).coerceAtLeast(0f).dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
             ) {
                 items(entries.asReversed(), key = { it.key }) { entry ->
                     when (entry) {
-                        is Entry.Day -> Line(entry.label, UNDER, Modifier.fillMaxWidth(), color = QUIET, align = TextAlign.Center)
-                        is Entry.Said -> Said(entry.message)
+                        is Entry.Day -> Line(entry.label, UNDER, Modifier.fillMaxWidth().padding(bottom = (TURN_GAP * z).dp), color = QUIET, align = TextAlign.Center)
+                        is Entry.Said -> Said(entry)
                         is Entry.Going -> Going(entry.message, onAgain = { onSendAgain(entry.message.id) })
                     }
                 }
@@ -148,16 +152,8 @@ private fun Empty(modifier: Modifier) {
 }
 
 @Composable
-private fun Said(message: ChatMessage) {
-    val time = message.at.drop(11).take(5)
-    val under = when {
-        message.fromRoom -> "방송실  $time"
-        message.confirmed -> "$time  ${unbreakable("방송실에서 확인했습니다")}"
-        else -> time
-    }
-    Bubble(message.text, mine = !message.fromRoom) {
-        Line(under, UNDER, color = QUIET, wraps = true, align = if (message.fromRoom) TextAlign.Start else TextAlign.End)
-    }
+private fun Said(entry: Entry.Said) {
+    Bubble(entry.message.text, mine = !entry.message.fromRoom, under = entry.under?.let { { Line(it, UNDER, color = QUIET) } })
 }
 
 @Composable
@@ -180,12 +176,12 @@ private fun Going(message: Outgoing, onAgain: () -> Unit) {
 
 /** One message, at the right in white when this device wrote it, with what is known of it underneath. */
 @Composable
-private fun Bubble(text: String, mine: Boolean, under: @Composable ColumnScope.() -> Unit) {
+private fun Bubble(text: String, mine: Boolean, under: (@Composable ColumnScope.() -> Unit)?) {
     val z = Layout.sheetScale * LocalUiScale.current
     val side = if (mine) Alignment.End else Alignment.Start
     val corner = 16.dp
     val tail = 4.dp
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = side) {
+    Column(Modifier.fillMaxWidth().padding(bottom = if (under == null) 0.dp else (TURN_GAP * z).dp), horizontalAlignment = side) {
         Box(Modifier.fillMaxWidth(BUBBLE_SHARE), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
             Text(
                 weldMessage(text),
@@ -199,8 +195,10 @@ private fun Bubble(text: String, mine: Boolean, under: @Composable ColumnScope.(
                 style = wordsStyle(z),
             )
         }
-        Spacer(Modifier.height(6.dp))
-        under()
+        if (under != null) {
+            Spacer(Modifier.height(6.dp))
+            under()
+        }
     }
 }
 
@@ -335,13 +333,17 @@ fun ChatFooter(unread: ChatMessage?, onOpen: () -> Unit) {
 private fun entriesOf(messages: List<ChatMessage>, outgoing: List<Outgoing>): List<Entry> {
     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     val named = messages.any { it.at.take(10) != today }
+    val read = messages.lastOrNull { !it.fromRoom && it.confirmed }
     var day = ""
     return buildList {
-        messages.forEach { message ->
+        messages.forEachIndexed { index, message ->
             val on = message.at.take(10)
             if (named && on != day) add(Entry.Day(if (on == today) "오늘" else dateText(on), "day ${message.id}"))
             day = on
-            add(Entry.Said(message))
+            val next = messages.getOrNull(index + 1)
+            val goesOn = next != null && next.fromRoom == message.fromRoom && next.at.take(16) == message.at.take(16)
+            val time = message.at.drop(11).take(5)
+            add(Entry.Said(message, if (message === read) "$time  읽음" else if (goesOn) null else time))
         }
         outgoing.forEach { add(Entry.Going(it)) }
     }

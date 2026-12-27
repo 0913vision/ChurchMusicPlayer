@@ -22,6 +22,7 @@ data class ChatMessage(
     val text: String,
     val at: String,
     val fromRoom: Boolean,
+    /** The other side has read it. */
     val confirmed: Boolean,
 )
 
@@ -40,6 +41,8 @@ class Chat(
     private val scope: CoroutineScope,
     /** Hands a message to the server; false when there is no connection to hand it to. */
     private val deliver: (id: String, text: String) -> Boolean,
+    /** Tells 방송실 that its messages have been read, up to this one. */
+    private val tellRead: (upTo: String) -> Unit,
 ) {
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages
@@ -74,6 +77,8 @@ class Chat(
         val arrived = messages.mapTo(mutableSetOf()) { it.id }
         _outgoing.value.filter { it.id in arrived }.forEach { timeouts.remove(it.id)?.cancel() }
         _outgoing.value = _outgoing.value.filterNot { it.id in arrived }
+        // One read while the connection was away is told now.
+        tellSeen()
     }
 
     fun send(text: String) {
@@ -98,6 +103,13 @@ class Chat(
         if (last == _seen.value) return
         _seen.value = last
         prefs().edit().putString(SEEN, last).apply()
+        tellSeen()
+    }
+
+    /** Until the server has it: what it has been told comes back confirmed. */
+    private fun tellSeen() {
+        val seen = _messages.value.firstOrNull { it.fromRoom && it.id == _seen.value } ?: return
+        if (!seen.confirmed) tellRead(seen.id)
     }
 
     private fun attempt(message: Outgoing) {
