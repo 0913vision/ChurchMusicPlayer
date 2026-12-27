@@ -47,7 +47,6 @@ import com.example.churchmusicplayer.data.Helpline
 import com.example.churchmusicplayer.quietClickable
 import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.LocalUiScale
-import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldAddress
 import com.example.churchmusicplayer.ui.weldWords
 import com.example.churchmusicplayer.update.UpdateStep
@@ -217,7 +216,7 @@ private fun Version(release: AppRelease, step: UpdateStep, onUpdate: () -> Unit)
         }
         step is UpdateStep.Ready || step is UpdateStep.Installing || step is UpdateStep.Confirm -> Column(Modifier.fillMaxWidth()) {
             // Note(yoochan.kim): Android ends the app to install it, and from Android 10 does not let it open itself again
-            Item("설치 중", unbreakable(weldWords("앱이 닫히면")) + " " + unbreakable(weldWords("다시 열어 주십시오")))
+            Item("설치 중", weldWords("설치되면 앱이 닫힙니다"))
             Progress(1f)
         }
         newer != null -> Item("새 버전", newer.versionName) {
