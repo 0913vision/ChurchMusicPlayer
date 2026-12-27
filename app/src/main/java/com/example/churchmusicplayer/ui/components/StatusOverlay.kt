@@ -330,7 +330,7 @@ private fun Helpline(helpline: Helpline) {
             modifier = Modifier.size(Layout.overlayHelpIcon),
         )
         Spacer(Modifier.width(Layout.overlayHelpIconGap))
-        HelpLine("문제가 발생했나요?", FontWeight.Normal)
+        HelpLine("문제가 발생했습니까?", FontWeight.Normal)
     }
     // The number takes weight rather than a fourth colour: the scale
     // stays three deep and the data still reads first. A device that has never

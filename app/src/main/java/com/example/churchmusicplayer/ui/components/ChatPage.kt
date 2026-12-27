@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,8 +38,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,7 @@ import com.example.churchmusicplayer.ui.LocalUiScale
 import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldMessage
 import com.example.churchmusicplayer.ui.weldWords
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,6 +94,7 @@ fun ChatPage(
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
     onSendAgain: (String) -> Unit,
+    onSeen: () -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -102,8 +109,15 @@ fun ChatPage(
             val list = rememberLazyListState()
             // Note(yoochan.kim): what is written here goes to the end wherever the page
             // stood; what arrives follows only a person already reading the end.
+            val atEnd = !list.canScrollBackward
             LaunchedEffect(entries.last().key) {
-                if (entries.last() is Entry.Going || list.firstVisibleItemIndex <= 1) list.scrollToItem(0)
+                if (entries.last() is Entry.Going || atEnd) list.scrollToItem(0)
+            }
+            // An answer is seen once it is on the screen, not once the page is open.
+            val answer = messages.lastOrNull { it.fromRoom }?.id
+            LaunchedEffect(answer) {
+                snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == answer } }.first { it }
+                onSeen()
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = WIDE_MAX).fillMaxWidth(),
@@ -141,7 +155,9 @@ private fun Said(message: ChatMessage) {
         message.confirmed -> "$time  ${unbreakable("방송실에서 확인했습니다")}"
         else -> time
     }
-    Bubble(message.text, mine = !message.fromRoom) { Line(under, UNDER, color = QUIET, wraps = true) }
+    Bubble(message.text, mine = !message.fromRoom) {
+        Line(under, UNDER, color = QUIET, wraps = true, align = if (message.fromRoom) TextAlign.Start else TextAlign.End)
+    }
 }
 
 @Composable
@@ -213,6 +229,7 @@ private fun ColumnScope.Reply(draft: String, onDraft: (String) -> Unit, onSend: 
             textStyle = wordsStyle(z).copy(color = Color.White),
             cursorBrush = SolidColor(Color.White),
             maxLines = REPLY_LINES,
+            visualTransformation = WELDED,
             decorationBox = { field ->
                 Box(
                     modifier = Modifier
@@ -221,8 +238,10 @@ private fun ColumnScope.Reply(draft: String, onDraft: (String) -> Unit, onSend: 
                         .padding(horizontal = 14.dp, vertical = (4 + 4 * z).dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (draft.isEmpty()) Text("메시지", color = QUIET, style = wordsStyle(z))
-                    field()
+                    Box(Modifier.centred(WORDS * z), contentAlignment = Alignment.CenterStart) {
+                        if (draft.isEmpty()) Text("메시지", color = QUIET, style = wordsStyle(z))
+                        field()
+                    }
                 }
             },
         )
@@ -237,6 +256,27 @@ private fun ColumnScope.Reply(draft: String, onDraft: (String) -> Unit, onSend: 
             Line("보내기", 19f, Modifier.centred(19f * z), bold = true, color = if (ready) PAGE else KEY_OFF)
         }
     }
+}
+
+/** Words stay whole while they are being written too; the joiners are only drawn, never sent. */
+private val WELDED = VisualTransformation { typed ->
+    val shown = weldMessage(typed.text)
+    // Where each typed character stands among the joiners, and the end after the last.
+    val places = IntArray(typed.text.length + 1)
+    var at = 0
+    typed.text.forEachIndexed { index, char ->
+        while (shown[at] != char) at += 1
+        places[index] = at
+        at += 1
+    }
+    places[typed.text.length] = shown.length
+    TransformedText(
+        AnnotatedString(shown, typed.spanStyles.map { it.copy(start = places[it.start], end = places[it.end]) }),
+        object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = places[offset]
+            override fun transformedToOriginal(offset: Int) = places.indexOfFirst { it >= offset }
+        },
+    )
 }
 
 private fun wordsStyle(z: Float) = TRIMMED.merge(TextStyle(fontSize = (WORDS * z).sp, lineHeight = (WORDS * 1.35f * z).sp))
@@ -299,7 +339,7 @@ private fun entriesOf(messages: List<ChatMessage>, outgoing: List<Outgoing>): Li
     return buildList {
         messages.forEach { message ->
             val on = message.at.take(10)
-            if (named && on != day) add(Entry.Day(if (on == today) "오늘" else dateText(on), "day $on"))
+            if (named && on != day) add(Entry.Day(if (on == today) "오늘" else dateText(on), "day ${message.id}"))
             day = on
             add(Entry.Said(message))
         }

@@ -457,7 +457,6 @@ fun MainScreen(
     if (showClock) DarkClock(anchor = clock, onDismiss = { showClock = false })
 
     if (showChat) {
-        LaunchedEffect(fromRoom?.id) { viewModel.chat.markSeen() }
         ChatPage(
             messages = chat,
             outgoing = outgoingChat,
@@ -468,6 +467,7 @@ fun MainScreen(
                 chatDraft = ""
             },
             onSendAgain = { viewModel.chat.sendAgain(it) },
+            onSeen = { viewModel.chat.markSeen() },
             onBack = { showChat = false },
         )
     }
@@ -915,7 +915,7 @@ fun ToggleConsoleButton(
             scale = LocalUiScale.current,
             title = "주의",
             onDismiss = { confirming = false },
-            dismissLabel = "아니오",
+            dismissLabel = "아니요",
             dismissFirst = true,
             buttons = {
                 Box(
@@ -1370,7 +1370,7 @@ fun ConnectionStatusBar(
                     Text(
                         text = when (status) {
                             is ConnectionStatus.Connected, is ConnectionStatus.GracePeriod -> "연결됨"
-                            is ConnectionStatus.Connecting -> "연결중"
+                            is ConnectionStatus.Connecting -> "연결 중"
                             is ConnectionStatus.Disconnected -> "연결 끊김"
                             is ConnectionStatus.Error -> "오류: ${status.message}"
                             is ConnectionStatus.Outdated -> "버전이 맞지 않습니다"
