@@ -215,8 +215,7 @@ private fun Version(release: AppRelease, step: UpdateStep, onUpdate: () -> Unit)
             Progress((step.percent ?: 0) / 100f)
         }
         step is UpdateStep.Ready || step is UpdateStep.Installing || step is UpdateStep.Confirm -> Column(Modifier.fillMaxWidth()) {
-            // Note(yoochan.kim): Android ends the app to install it, and from Android 10 does not let it open itself again
-            Item("설치 중", weldWords("설치되면 앱이 닫힙니다"))
+            Item("새 버전", "설치 중")
             Progress(1f)
         }
         newer != null -> Item("새 버전", newer.versionName) {
