@@ -7,7 +7,9 @@ import io.socket.client.Socket
 import io.socket.engineio.client.transports.Polling
 import io.socket.engineio.client.transports.WebSocket
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -59,6 +61,10 @@ class SocketManager(
     /** The most recent refusal, for the screen to explain. */
     private val _rejection = MutableStateFlow<Rejection?>(null)
     val rejection: StateFlow<Rejection?> = _rejection
+
+    /** A chat message the server did not take. */
+    private val _chatRefusals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val chatRefusals: SharedFlow<Unit> = _chatRefusals
 
     /** This device's public key, made on the first connect rather than at launch, since making it takes a moment. */
     private val deviceKey: String? by lazy { DeviceKey.publicKey() }
@@ -130,6 +136,7 @@ class SocketManager(
                 // Note(yoochan.kim): left out where there is no key, as an app
                 // from before keys did, and the device is known by its name.
                 deviceKey?.let { put("deviceKey", it) }
+                put("showsChat", true)
             })
         }
 
@@ -157,7 +164,11 @@ class SocketManager(
             val patch = args.firstOrNull() as? JSONObject ?: return@on
             // A patch carries only what changed, so it is merged rather than
             // swapped in — dropping the rest would blank fields nobody touched.
-            val merged = JSONObject(_state.value.toString())
+            // Note(yoochan.kim): what did not change stays the same object, so a
+            // whole conversation is not read again for every step of a volume drag.
+            val current = _state.value
+            val merged = JSONObject()
+            for (key in current.keys()) merged.put(key, current.get(key))
             for (key in patch.keys()) merged.put(key, patch.get(key))
             _state.value = merged
         }
@@ -172,6 +183,11 @@ class SocketManager(
             // Nor is a proof the server did not take: the device stays known by
             // its name, and the person at the panel has nothing to do about it.
             if (target2 == Protocol.Command.PROVE_DEVICE) return@on
+            // A message refused is said under the message itself.
+            if (target2 == Protocol.Command.SEND_CHAT) {
+                _chatRefusals.tryEmit(Unit)
+                return@on
+            }
             _rejection.value = Rejection(target = target2, reason = reason, at = System.currentTimeMillis())
         }
 
@@ -328,14 +344,7 @@ data class ServerInfo(
                     }
                 }
             },
-            contact = payload.optJSONObject("contact").let { contact ->
-                val name = contact?.optString("name").orEmpty()
-                val phone = contact?.optString("phone").orEmpty()
-                // A half-filled contact is no contact: printing a name with no
-                // number tells the reader to call someone they cannot reach.
-                if (name.isEmpty() || phone.isEmpty()) Helpline.Unknown
-                else Helpline.Known(name = name, phone = phone)
-            },
+            contact = Helpline.from(payload.optJSONObject("contact")),
         )
 
         private fun org.json.JSONArray?.toStringSet(): Set<String> =

@@ -64,7 +64,6 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
@@ -98,6 +97,8 @@ import com.example.churchmusicplayer.ui.LocalUiScale
 import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldWords
 import com.example.churchmusicplayer.data.ChurchClock
+import com.example.churchmusicplayer.ui.components.ChatFooter
+import com.example.churchmusicplayer.ui.components.ChatPage
 import com.example.churchmusicplayer.ui.components.DarkClock
 import com.example.churchmusicplayer.ui.components.Fader
 import com.example.churchmusicplayer.ui.components.LevelSheet
@@ -319,6 +320,9 @@ fun MainScreen(
 
     // Note(yoochan.kim): saved, since Android 11 ends the app as it is let install an update
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showChat by rememberSaveable { mutableStateOf(false) }
+    // What is being written stays through leaving the page and coming back.
+    var chatDraft by rememberSaveable { mutableStateOf("") }
     var showAddress by remember { mutableStateOf(false) }
     var showClock by remember { mutableStateOf(false) }
     // The input whose level sheet is open, by id, so it follows the desk's answers.
@@ -341,6 +345,11 @@ fun MainScreen(
     val clock by viewModel.clock.collectAsState()
     val lastRelease by viewModel.release.collectAsState()
     val updateStep by viewModel.updater.step.collectAsState()
+    val hasChat by viewModel.hasChat.collectAsState()
+    val chat by viewModel.chat.messages.collectAsState()
+    val outgoingChat by viewModel.chat.outgoing.collectAsState()
+    val seenChat by viewModel.chat.seen.collectAsState()
+    val fromRoom = chat.lastOrNull { it.fromRoom }
 
     val disconnected = connectionStatus !is ConnectionStatus.Connected &&
         connectionStatus !is ConnectionStatus.GracePeriod
@@ -425,7 +434,8 @@ fun MainScreen(
             }
         }
 
-        Footer()
+        // Note(yoochan.kim): outside what the overlays cover, since 방송실 using the panel is when somebody has something to ask it.
+        if (hasChat) ChatFooter(unread = fromRoom?.takeIf { it.id != seenChat }, onOpen = { showChat = true })
     }
 
     // Note(yoochan.kim): the sheet goes with whatever takes the panel away — a lost
@@ -445,6 +455,22 @@ fun MainScreen(
     }
 
     if (showClock) DarkClock(anchor = clock, onDismiss = { showClock = false })
+
+    if (showChat) {
+        LaunchedEffect(fromRoom?.id) { viewModel.chat.markSeen() }
+        ChatPage(
+            messages = chat,
+            outgoing = outgoingChat,
+            draft = chatDraft,
+            onDraft = { chatDraft = it },
+            onSend = {
+                viewModel.chat.send(chatDraft)
+                chatDraft = ""
+            },
+            onSendAgain = { viewModel.chat.sendAgain(it) },
+            onBack = { showChat = false },
+        )
+    }
 
     if (showSettings) {
         SettingsPage(
@@ -880,7 +906,7 @@ fun ToggleConsoleButton(
             confirming = true
         } else {
             val id = touched.first()
-            say("${inputs.firstOrNull { it.id == id }?.label ?: id} 소리를 원래대로 맞췄어요")
+            say("${inputs.firstOrNull { it.id == id }?.label ?: id} 소리를 원래대로 맞췄습니다")
             onEnable(id)
         }
     }
@@ -898,7 +924,7 @@ fun ToggleConsoleButton(
                         .quietClickable {
                             confirming = false
                             // Note(yoochan.kim): a desk gone silent meanwhile is refused (consoleSilent), and that refusal is what is said.
-                            if (inputs.any { it.known }) say("본당 음향을 예배와 동일하게 맞췄어요")
+                            if (inputs.any { it.known }) say("본당 음향을 예배와 동일하게 맞췄습니다")
                             onInitialize()
                         },
                     contentAlignment = Alignment.CenterEnd,
@@ -908,7 +934,7 @@ fun ToggleConsoleButton(
             },
         ) {
             Text(
-                weldWords("본당 음향을 예배와 동일하게 변경합니다. 진행할까요?"),
+                weldWords("본당 음향을 예배와 동일하게 변경합니다. 진행하시겠습니까?"),
                 color = Color(0xFF9E9894),
                 fontSize = dialogBody,
                 lineHeight = dialogBody * 1.35f,
@@ -1347,7 +1373,7 @@ fun ConnectionStatusBar(
                             is ConnectionStatus.Connecting -> "연결중"
                             is ConnectionStatus.Disconnected -> "연결 끊김"
                             is ConnectionStatus.Error -> "오류: ${status.message}"
-                            is ConnectionStatus.Outdated -> "버전이 맞지 않아요"
+                            is ConnectionStatus.Outdated -> "버전이 맞지 않습니다"
                         },
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -1737,22 +1763,5 @@ fun VolumeAndPlayback(
             )
         }
     }
-    }
-}
-
-@Composable
-fun Footer() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color.Black)
-            .padding(vertical = 2.dp, horizontal = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(stringResource(R.string.app_name), color = Color.White, fontSize = Layout.footerText)
-        // Read from the build rather than typed here, which is how the footer
-        // came to read v1.2.0 while the package said 1.0.
-        Text("v${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = Layout.footerText)
     }
 }

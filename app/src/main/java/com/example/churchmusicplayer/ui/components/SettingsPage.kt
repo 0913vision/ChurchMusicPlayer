@@ -37,6 +37,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,12 +53,12 @@ import com.example.churchmusicplayer.update.UpdateStep
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val PAGE = Color(0xFF1A1718)
+internal val PAGE = Color(0xFF1A1718)
 private val BAR = Color(0xFF3B3A3A)
-private val QUIET = Color(0xFFB9B2AE)
-private val KEY = Color(0xFF302E2F)
-private val KEY_WORDS = Color(0xFFD8D3D0)
-private val RULE = Color(0xFF3F3B3C)
+internal val QUIET = Color(0xFFB9B2AE)
+internal val KEY = Color(0xFF302E2F)
+internal val KEY_WORDS = Color(0xFFD8D3D0)
+internal val RULE = Color(0xFF3F3B3C)
 private val TRACK = Color(0xFF4A4647)
 val UPDATE_YELLOW = Color(0xFFFFC107)
 
@@ -93,38 +94,9 @@ fun SettingsPage(
 ) {
     BackHandler(onBack = onBack)
     val s = Layout.sheetScale
-    val ui = LocalUiScale.current
 
     Column(Modifier.fillMaxSize().background(PAGE).quietClickable {}) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(((44 + 12 * ui) * s).dp)
-                .background(BAR),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .quietClickable(onClick = onBack)
-                    .padding(horizontal = (20 * s).dp),
-                horizontalArrangement = Arrangement.spacedBy((14 * s).dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Canvas(Modifier.size((28 * s).dp).semantics { contentDescription = "뒤로" }) {
-                    val unit = size.width / 24
-                    val arrow = Path().apply {
-                        moveTo(20 * unit, 12 * unit)
-                        lineTo(4 * unit, 12 * unit)
-                        moveTo(11 * unit, 5 * unit)
-                        lineTo(4 * unit, 12 * unit)
-                        lineTo(11 * unit, 19 * unit)
-                    }
-                    drawPath(arrow, Color.White, style = Stroke(2.4f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-                Line("설정", 24f, bold = true, modifier = Modifier.centred(24f * s * ui))
-            }
-        }
+        PageBar("설정", onBack)
 
         Column(
             modifier = Modifier
@@ -141,6 +113,42 @@ fun SettingsPage(
             Item("서버 주소", weldAddress(address),Modifier.quietClickable(onClick = onChangeAddress)) {
                 Line("바꾸기", LABEL, bold = true)
             }
+        }
+    }
+}
+
+/** The bar over a page of its own: the way back, and what the page is. */
+@Composable
+internal fun PageBar(title: String, onBack: () -> Unit) {
+    val s = Layout.sheetScale
+    val ui = LocalUiScale.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(((44 + 12 * ui) * s).dp)
+            .background(BAR),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .quietClickable(onClick = onBack)
+                .padding(horizontal = (20 * s).dp),
+            horizontalArrangement = Arrangement.spacedBy((14 * s).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size((28 * s).dp).semantics { contentDescription = "뒤로" }) {
+                val unit = size.width / 24
+                val arrow = Path().apply {
+                    moveTo(20 * unit, 12 * unit)
+                    lineTo(4 * unit, 12 * unit)
+                    moveTo(11 * unit, 5 * unit)
+                    lineTo(4 * unit, 12 * unit)
+                    lineTo(11 * unit, 19 * unit)
+                }
+                drawPath(arrow, Color.White, style = Stroke(2.4f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            Line(title, 24f, bold = true, modifier = Modifier.centred(24f * s * ui))
         }
     }
 }
@@ -197,7 +205,7 @@ private fun Version(release: AppRelease, step: UpdateStep, onUpdate: () -> Unit)
         }
         step is UpdateStep.Ready || step is UpdateStep.Installing || step is UpdateStep.Confirm -> Column(Modifier.fillMaxWidth()) {
             // Note(yoochan.kim): Android ends the app to install it, and from Android 10 does not let it open itself again
-            Item("설치 중", unbreakable(weldWords("앱이 닫히면")) + " " + unbreakable(weldWords("다시 열어 주세요")))
+            Item("설치 중", unbreakable(weldWords("앱이 닫히면")) + " " + unbreakable(weldWords("다시 열어 주십시오")))
             Progress(1f)
         }
         newer != null -> Item("새 버전", newer.versionName) {
@@ -251,13 +259,14 @@ private fun Rule() {
 }
 
 @Composable
-private fun Line(
+internal fun Line(
     text: String,
     size: Float,
     modifier: Modifier = Modifier,
     bold: Boolean = false,
     color: Color = Color.White,
     wraps: Boolean = false,
+    align: TextAlign? = null,
 ) {
     val fontSize = (size * Layout.sheetScale * LocalUiScale.current).sp
     val lineHeight = fontSize * 1.25f
@@ -269,6 +278,7 @@ private fun Line(
         lineHeight = lineHeight,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
         softWrap = wraps,
+        textAlign = align,
         style = TRIMMED,
     )
 }
@@ -286,7 +296,7 @@ private fun Modifier.linesOf(lineHeight: TextUnit) = layout { measurable, constr
 }
 
 /** Hangul is drawn a little below the middle of its line (measured), so words alone in a key or bar come up by that much. */
-private fun Modifier.centred(fontSize: Float) = offset(y = (-0.05f * fontSize).dp)
+internal fun Modifier.centred(fontSize: Float) = offset(y = (-0.05f * fontSize).dp)
 
 private const val LABEL = 21f
 private const val SECONDARY = 18f
@@ -295,7 +305,7 @@ private const val SECONDARY = 18f
 private const val PHONE_WIDTH = 411
 
 /** The font's own padding left out, so a line stands in the middle of its height. */
-private val TRIMMED = TextStyle(
+internal val TRIMMED = TextStyle(
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )

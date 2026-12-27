@@ -44,8 +44,8 @@ sealed interface UpdateStep {
 }
 
 enum class UpdateFailure(val message: String) {
-    DOWNLOAD("새 버전을 받지 못했어요. 다시 눌러 주세요"),
-    INSTALL("새 버전을 설치하지 못했어요. 다시 눌러 주세요"),
+    DOWNLOAD("새 버전을 받지 못했습니다. 다시 눌러 주십시오"),
+    INSTALL("새 버전을 설치하지 못했습니다. 다시 눌러 주십시오"),
 }
 
 /**

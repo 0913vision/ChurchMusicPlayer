@@ -21,6 +21,11 @@ private val OPENING = Char(0x200B)
 fun weldWords(text: String): String =
     text.split(" ").joinToString(" ") { word -> word.toCharArray().joinToString(JOINER) }
 
+private val INSIDE_A_WORD = Regex("(?<=[가-힣])(?=[가-힣])")
+
+/** The same for words somebody else wrote: only Hangul is welded, since a joiner inside an emoji takes it apart. */
+fun weldMessage(text: String): String = text.replace(INSIDE_A_WORD, JOINER)
+
 /** An address too long for its line breaks before its port, never inside a number. */
 fun weldAddress(address: String): String =
     address.split(":").joinToString(":$OPENING") { part -> weldWords(part) }

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.churchmusicplayer.data.FlowStatus
 import com.example.churchmusicplayer.data.Helpline
 import com.example.churchmusicplayer.ui.Layout
+import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldWords
 
 /**
@@ -119,8 +120,8 @@ private val CHIP_MARGIN_H = 5.dp
  */
 fun disconnectedNotice(onAddress: () -> Unit): OverlayNotice = OverlayNotice(
     tone = OverlayTone.FAULT,
-    headline = "연결이 끊겼어요",
-    note = "와이파이가 켜져 있는지 확인해 주세요.\n위쪽 ${BUTTON_SLOT}를 눌러 주세요.",
+    headline = "연결이 끊겼습니다",
+    note = "와이파이가 켜져 있는지 ${unbreakable("확인해 주십시오.")}\n위쪽 ${BUTTON_SLOT}를 ${unbreakable("눌러 주십시오.")}",
     noteButton = "다시 연결하기",
     // Note(yoochan.kim): a verb, like the other thing that can appear in this
     // row — the name alone reads as a label rather than as something to press.
@@ -133,8 +134,8 @@ fun disconnectedNotice(onAddress: () -> Unit): OverlayNotice = OverlayNotice(
  */
 fun outdatedNotice(onDownload: () -> Unit): OverlayNotice = OverlayNotice(
     tone = OverlayTone.FAULT,
-    headline = "앱이 오래됐어요",
-    note = "새 버전을 받아 설치해 주세요.",
+    headline = "앱이 오래되었습니다",
+    note = "새 버전을 받아 ${unbreakable("설치해 주십시오.")}",
     action = OverlayAction("새 버전 받기", onDownload),
 )
 
@@ -153,11 +154,11 @@ fun outdatedNotice(onDownload: () -> Unit): OverlayNotice = OverlayNotice(
  * time that would be true, so it promises nothing more than "when it is over".
  */
 fun lockedNotice(flow: FlowStatus, onDownload: () -> Unit): OverlayNotice {
-    val booth = { note: String -> OverlayNotice(OverlayTone.HELD, "방송실에서 사용 중이에요", note) }
+    val booth = { note: String -> OverlayNotice(OverlayTone.HELD, "방송실에서 사용 중입니다", note) }
     return when (flow) {
-        is FlowStatus.Holding -> booth("${clockOf(flow.unlockAt)}에 다시 사용할 수 있어요.")
+        is FlowStatus.Holding -> booth("${clockOf(flow.unlockAt)}에 다시 사용할 수 있습니다.")
         FlowStatus.Idle, is FlowStatus.Waiting, is FlowStatus.Playing ->
-            booth("끝나면 다시 사용할 수 있어요.")
+            booth("끝나면 다시 사용할 수 있습니다.")
         // A phase this build does not know means the server is newer than the
         // app — the same situation a refused handshake names, shown the same way.
         FlowStatus.Unknown -> outdatedNotice(onDownload)
@@ -336,7 +337,7 @@ private fun Helpline(helpline: Helpline) {
     // reached the server has no number to print, and an empty line where one
     // belongs reads worse than saying where to go.
     HelpLine(
-        if (helpline is Helpline.Known) "${helpline.name} ${helpline.phone}" else "방송실에 알려 주세요",
+        if (helpline is Helpline.Known) "${helpline.name} ${helpline.phone}" else "방송실에 알려 주십시오",
         FontWeight.SemiBold,
         Modifier.padding(start = Layout.overlayHelpIcon + Layout.overlayHelpIconGap),
     )

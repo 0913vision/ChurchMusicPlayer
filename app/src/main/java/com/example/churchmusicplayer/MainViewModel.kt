@@ -71,14 +71,27 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
     /**
      * Who to call when something is wrong, as the server names them.
      *
-     * Cached on the device, because it arrives in the handshake and the screen
-     * that needs it most is the one where the handshake never happened.
+     * It changes with the services' hours, so the attribute is followed and the
+     * handshake's is for a server from before it. Cached on the device, because
+     * the screen that needs it most is the one where the handshake never happened.
      */
-    val helpline: StateFlow<Helpline> = ready.mapState { info ->
-        val known = info?.contact as? Helpline.Known
-        if (known != null) ContactStore.remember(app, known)
-        known ?: ContactStore.last(app)
+    val helpline: StateFlow<Helpline> = combine(state, ready) { all, info ->
+        val live = Helpline.from(all.optJSONObject(Protocol.Attribute.CONTACT))
+        if (live is Helpline.Known) live else info?.contact ?: Helpline.Unknown
+    }.distinctUntilChanged().map { now ->
+        if (now is Helpline.Known) ContactStore.remember(app, now)
+        if (now is Helpline.Known) now else ContactStore.last(app)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ContactStore.last(app))
+
+    /** This device's conversation with 방송실. */
+    val chat = Chat(app, viewModelScope) { id, text ->
+        val connected = connectionStatus.value == ConnectionStatus.Connected
+        if (connected) socketManager.invoke(Protocol.Command.SEND_CHAT, JSONObject().put("id", id).put("text", text))
+        connected
     }
+
+    /** False only once the server has said what it does and chat is not in it. */
+    val hasChat: StateFlow<Boolean> = ready.mapState { it?.supportsCommand(Protocol.Command.SEND_CHAT) ?: true }
 
     /**
      * The inputs the desk offers, named by the server and in its order — the app
@@ -106,6 +119,10 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch { socketManager.initSocket() }
+        viewModelScope.launch {
+            state.map { it.optJSONObject(Protocol.Attribute.CHAT) }.distinctUntilChanged().collect { chat.receive(it) }
+        }
+        viewModelScope.launch { socketManager.chatRefusals.collect { chat.refused() } }
         viewModelScope.launch {
             volumeWrites.sample(VOLUME_WRITE_INTERVAL_MS).collect {
                 socketManager.write(Protocol.Attribute.VOLUME, it)

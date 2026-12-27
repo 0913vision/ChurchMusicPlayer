@@ -1,6 +1,7 @@
 package com.example.churchmusicplayer.data
 
 import com.example.churchmusicplayer.BuildConfig
+import org.json.JSONObject
 
 /**
  * The media server's wire protocol, v1.
@@ -42,6 +43,8 @@ object Protocol {
         const val CONSOLE = "console"
         const val CLOCK_OFFSET = "clockOffsetSec"
         const val APP_VERSIONS = "appVersions"
+        const val CONTACT = "contact"
+        const val CHAT = "chat"
     }
 
     object Command {
@@ -49,6 +52,7 @@ object Protocol {
         const val SET_CONSOLE_INPUT_LEVEL = "setConsoleInputLevel"
         const val INITIALIZE_CONSOLE = "initializeConsole"
         const val PROVE_DEVICE = "proveDevice"
+        const val SEND_CHAT = "sendChat"
     }
 
     object Playback {
@@ -78,8 +82,8 @@ data class Song(val id: String, val title: String)
 /**
  * Who to call when this panel is not working.
  *
- * The server supplies it in `ready`, so the person on duty can change without
- * anyone shipping a new build. Before the handshake lands there is nobody to
+ * The server supplies it in `ready`, and as the `contact` attribute whenever
+ * the person on duty changes. Before the handshake lands there is nobody to
  * name — and a notice printing a blank line where a phone number belongs is
  * worse than one that simply does not offer a number, so the two cases are
  * kept apart rather than papered over with an empty string.
@@ -87,6 +91,16 @@ data class Song(val id: String, val title: String)
 sealed interface Helpline {
     data object Unknown : Helpline
     data class Known(val name: String, val phone: String) : Helpline
+
+    companion object {
+        // A half-filled contact is no contact: printing a name with no number
+        // tells the reader to call someone they cannot reach.
+        fun from(contact: JSONObject?): Helpline {
+            val name = contact?.optString("name").orEmpty()
+            val phone = contact?.optString("phone").orEmpty()
+            return if (name.isEmpty() || phone.isEmpty()) Unknown else Known(name = name, phone = phone)
+        }
+    }
 }
 
 /** The version of this app the server has to give, or that it cannot say. */
@@ -119,17 +133,17 @@ sealed interface FlowStatus {
  * thing: a closed gate is 방송실 here too, never "관리자".
  */
 enum class RejectReason(val wire: String, val message: String) {
-    ADMIN_LOCKED("adminLocked", "방송실에서 사용 중이에요"),
-    DEVICE_BUSY("deviceBusy", "바뀌는 중이에요. 잠시 후 다시 눌러 주세요"),
-    NOT_ADMIN("notAdmin", "방송실에서만 할 수 있어요"),
-    NOT_WRITABLE("notWritable", "바꿀 수 없어요"),
-    INVALID_VALUE("invalidValue", "값이 올바르지 않아요"),
-    UNKNOWN_TARGET("unknownTarget", "서버가 모르는 요청이에요"),
-    PROTOCOL_MISMATCH("protocolMismatch", "앱을 업데이트해 주세요"),
-    DECK_PLAYING("deckPlaying", "재생 중에는 곡을 바꿀 수 없어요"),
-    FLOW_ACTIVE("flowActive", "자동 진행이 재생기를 쓰고 있어요"),
-    CONSOLE_SILENT("consoleSilent", "음향 장비가 응답하지 않아요"),
-    UNKNOWN("", "요청이 거부됐어요");
+    ADMIN_LOCKED("adminLocked", "방송실에서 사용 중입니다"),
+    DEVICE_BUSY("deviceBusy", "바뀌는 중입니다. 잠시 후 다시 눌러 주십시오"),
+    NOT_ADMIN("notAdmin", "방송실에서만 할 수 있습니다"),
+    NOT_WRITABLE("notWritable", "바꿀 수 없습니다"),
+    INVALID_VALUE("invalidValue", "값이 올바르지 않습니다"),
+    UNKNOWN_TARGET("unknownTarget", "서버가 모르는 요청입니다"),
+    PROTOCOL_MISMATCH("protocolMismatch", "앱을 업데이트해 주십시오"),
+    DECK_PLAYING("deckPlaying", "재생 중에는 곡을 바꿀 수 없습니다"),
+    FLOW_ACTIVE("flowActive", "자동 진행이 재생기를 쓰고 있습니다"),
+    CONSOLE_SILENT("consoleSilent", "음향 장비가 응답하지 않습니다"),
+    UNKNOWN("", "요청이 거부되었습니다");
 
     companion object {
         fun of(wire: String?): RejectReason = entries.firstOrNull { it.wire == wire } ?: UNKNOWN

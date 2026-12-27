@@ -74,7 +74,8 @@ data class LayoutSpec(
     val overlayHelpIcon: Dp,
     val overlayHelpIconGap: Dp,
     val overlayActionPaddingV: Dp,
-    val footerText: TextUnit,
+    /** The footer is the phone's drawing, this many times over */
+    val footerScale: Float,
 )
 
 private val COMPACT = LayoutSpec(
@@ -121,7 +122,7 @@ private val COMPACT = LayoutSpec(
     overlayHelpIcon = 19.dp,
     overlayHelpIconGap = 9.dp,
     overlayActionPaddingV = 15.dp,
-    footerText = 15.sp,
+    footerScale = 1f,
 )
 
 private val MEDIUM = LayoutSpec(
@@ -168,7 +169,7 @@ private val MEDIUM = LayoutSpec(
     overlayHelpIcon = 26.dp,
     overlayHelpIconGap = 13.dp,
     overlayActionPaddingV = 22.dp,
-    footerText = 22.sp,
+    footerScale = 1.36f,
 )
 
 private val EXPANDED = LayoutSpec(
@@ -215,7 +216,7 @@ private val EXPANDED = LayoutSpec(
     overlayHelpIcon = 26.dp,
     overlayHelpIconGap = 13.dp,
     overlayActionPaddingV = 20.dp,
-    footerText = 20.sp,
+    footerScale = 1.36f,
 )
 
 object Layout {
@@ -273,5 +274,5 @@ object Layout {
     val overlayHelpIcon get() = spec.overlayHelpIcon
     val overlayHelpIconGap get() = spec.overlayHelpIconGap
     val overlayActionPaddingV get() = spec.overlayActionPaddingV
-    val footerText: TextUnit @Composable get() = spec.footerText * LocalUiScale.current
+    val footerScale get() = spec.footerScale
 }
