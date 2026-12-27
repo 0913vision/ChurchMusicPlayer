@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.churchmusicplayer.data.FlowStatus
 import com.example.churchmusicplayer.data.Helpline
+import com.example.churchmusicplayer.quietClickable
 import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.unbreakable
 import com.example.churchmusicplayer.ui.weldWords
@@ -174,7 +175,7 @@ fun lockedNotice(flow: FlowStatus, onDownload: () -> Unit): OverlayNotice {
  * Its text starts on the same left margin as everything underneath it.
  */
 @Composable
-fun BoxScope.StatusOverlay(notice: OverlayNotice, helpline: Helpline) {
+fun BoxScope.StatusOverlay(notice: OverlayNotice, helpline: Helpline, onContact: (() -> Unit)?) {
     val edge = if (notice.tone == OverlayTone.HELD) HELD_EDGE else FAULT_EDGE
 
     // The one movement: the shutter drops into place. Short enough to read as
@@ -217,7 +218,7 @@ fun BoxScope.StatusOverlay(notice: OverlayNotice, helpline: Helpline) {
                 Headline(notice.headline)
                 Spacer(Modifier.height(Layout.overlayNoteGap))
                 Note(notice.note, notice.noteButton)
-                Helpline(helpline)
+                Helpline(helpline, onContact)
             }
             notice.action?.let { action -> ActionRow(action) }
         }
@@ -318,8 +319,10 @@ private fun ActionRow(action: OverlayAction) {
  * one. It is absent only before the handshake, when nobody has been named.
  */
 @Composable
-private fun Helpline(helpline: Helpline) {
+private fun Helpline(helpline: Helpline, onContact: (() -> Unit)?) {
     Spacer(Modifier.height(Layout.overlayHelpGap))
+    val press = if (helpline is Helpline.Known && onContact != null) Modifier.quietClickable(onClick = onContact) else Modifier
+    Column(press) {
     // The icon rides the first line's row, so it centers on that line exactly
     // instead of chasing it with a hand-tuned offset.
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -341,6 +344,7 @@ private fun Helpline(helpline: Helpline) {
         FontWeight.SemiBold,
         Modifier.padding(start = Layout.overlayHelpIcon + Layout.overlayHelpIconGap),
     )
+    }
 }
 
 @Composable

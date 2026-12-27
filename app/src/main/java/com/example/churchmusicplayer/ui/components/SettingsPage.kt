@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.churchmusicplayer.BuildConfig
 import com.example.churchmusicplayer.data.AppRelease
+import com.example.churchmusicplayer.data.Helpline
 import com.example.churchmusicplayer.quietClickable
 import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.LocalUiScale
@@ -76,7 +77,7 @@ private val TYPE_SIZES = listOf(
 
 /**
  * This device's settings, a page of its own over the panel: how large the type
- * is, the app's version, and where the server is.
+ * is, who is on duty now, the app's version, and where the server is.
  *
  * Note(yoochan.kim): the phone's drawing on every device, [Layout.sheetScale]
  * times over and gathered to the middle of a wide one.
@@ -88,6 +89,9 @@ fun SettingsPage(
     release: AppRelease,
     step: UpdateStep,
     onUpdate: () -> Unit,
+    helpline: Helpline,
+    /** Null on a device that cannot call anyone. */
+    onContact: (() -> Unit)?,
     address: String,
     onChangeAddress: () -> Unit,
     onBack: () -> Unit,
@@ -108,6 +112,14 @@ fun SettingsPage(
         ) {
             TypeSizes(uiScale, onUiScale)
             Rule()
+            if (helpline is Helpline.Known) {
+                Item(
+                    "현재 담당자",
+                    "${weldWords(helpline.name)} ${weldWords(helpline.phone)}",
+                    if (onContact == null) Modifier else Modifier.quietClickable(onClick = onContact),
+                )
+                Rule()
+            }
             Version(release, step, onUpdate)
             Rule()
             Item("서버 주소", weldAddress(address),Modifier.quietClickable(onClick = onChangeAddress)) {

@@ -44,6 +44,7 @@ object Protocol {
         const val CLOCK_OFFSET = "clockOffsetSec"
         const val APP_VERSIONS = "appVersions"
         const val CONTACT = "contact"
+        const val CONTACTS = "contacts"
         const val CHAT = "chat"
     }
 

@@ -117,6 +117,14 @@ import com.example.churchmusicplayer.update.UpdateFailure
 import com.example.churchmusicplayer.update.UpdateStep
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.ui.platform.LocalFocusManager
+import com.example.churchmusicplayer.data.Helpline
 
 private const val BUTTON_COOLDOWN_MS = 1_000L
 // Note(yoochan.kim): how long a console press waits for the desk before it
@@ -357,6 +365,10 @@ fun MainScreen(
     val release = if (disconnected) AppRelease.Unknown else lastRelease
 
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    var showContact by rememberSaveable { mutableStateOf(false) }
+    // Note(yoochan.kim): the tablet calls nobody, and pinned to this app it could not leave for one that does.
+    val onContact: (() -> Unit)? = if (BuildConfig.FLAVOR == "phone") ({ showContact = true }) else null
     Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -426,11 +438,11 @@ fun MainScreen(
                 )
             }
             when {
-                connectionStatus is ConnectionStatus.Outdated -> StatusOverlay(outdatedNotice(openDownload), helpline)
+                connectionStatus is ConnectionStatus.Outdated -> StatusOverlay(outdatedNotice(openDownload), helpline, onContact)
                 // Note(yoochan.kim): the address belongs here, not in settings —
                 // a wrong one is only ever discovered from this screen
-                disconnected -> StatusOverlay(disconnectedNotice { showAddress = true }, helpline)
-                adminLocked && !isAdmin -> StatusOverlay(lockedNotice(flow, openDownload), helpline)
+                disconnected -> StatusOverlay(disconnectedNotice { showAddress = true }, helpline, onContact)
+                adminLocked && !isAdmin -> StatusOverlay(lockedNotice(flow, openDownload), helpline, onContact)
             }
         }
 
@@ -456,7 +468,12 @@ fun MainScreen(
 
     if (showClock) DarkClock(anchor = clock, onDismiss = { showClock = false })
 
-    if (showChat) {
+    // Note(yoochan.kim): up from the line that opens it, and back down to it (the user, 2026-12-27).
+    AnimatedVisibility(
+        visible = showChat,
+        enter = slideInVertically(tween(280, easing = LinearOutSlowInEasing)) { it },
+        exit = slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it },
+    ) {
         ChatPage(
             messages = chat,
             outgoing = outgoingChat,
@@ -468,7 +485,10 @@ fun MainScreen(
             },
             onSendAgain = { viewModel.chat.sendAgain(it) },
             onSeen = { viewModel.chat.markSeen() },
-            onBack = { showChat = false },
+            onBack = {
+                focus.clearFocus()
+                showChat = false
+            },
         )
     }
 
@@ -479,6 +499,8 @@ fun MainScreen(
             release = release,
             step = updateStep,
             onUpdate = { viewModel.updater.start() },
+            helpline = helpline,
+            onContact = onContact,
             address = remember(showAddress) { ServerAddress.shown(context) },
             onChangeAddress = { showAddress = true },
             onBack = { showSettings = false },
@@ -496,6 +518,9 @@ fun MainScreen(
         sayRejection(reason.reason.message)
         viewModel.dismissRejection()
     }
+
+    val onDuty = helpline
+    if (showContact && onDuty is Helpline.Known) ContactDialog(uiScale, onDuty) { showContact = false }
 
     if (showAddress) {
         AddressDialog(
@@ -641,6 +666,46 @@ private fun PanelDialog(
                 }
             }
         }
+    }
+}
+
+/** Whether to call or to write. Either opens the phone's own app with the number in it, and nothing is sent or dialled from here. */
+@Composable
+private fun ContactDialog(scale: Float, contact: Helpline.Known, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val say = rememberToast()
+    val open = { action: String, scheme: String ->
+        onDismiss()
+        try {
+            context.startActivity(Intent(action, Uri.fromParts(scheme, contact.phone, null)))
+        } catch (_: ActivityNotFoundException) {
+            say("이 기기에서는 열 수 없습니다")
+        }
+    }
+    PanelDialog(
+        scale = scale,
+        title = contact.name,
+        onDismiss = onDismiss,
+        dismissFirst = true,
+        wide = true,
+        buttons = {
+            Spacer(Modifier.weight(1f))
+            DialogKey("문자") { open(Intent.ACTION_SENDTO, "smsto") }
+            Spacer(Modifier.width(28.dp))
+            DialogKey("전화") { open(Intent.ACTION_DIAL, "tel") }
+        },
+    ) {
+        Text(weldWords(contact.phone), color = Color(0xFFB9B2AE), fontSize = dialogBody, lineHeight = dialogBody * 1.35f)
+    }
+}
+
+@Composable
+private fun DialogKey(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.height(DIALOG_KEY_WIDE).widthIn(min = 48.dp).quietClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = dialogBody, fontWeight = FontWeight.Bold)
     }
 }
 

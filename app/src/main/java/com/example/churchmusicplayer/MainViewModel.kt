@@ -7,6 +7,7 @@ import com.example.churchmusicplayer.data.*
 import com.example.churchmusicplayer.update.AppUpdater
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -14,6 +15,9 @@ import org.json.JSONObject
 private const val VOLUME_WRITE_INTERVAL_MS = 80L
 // Note(yoochan.kim): the protocol's own pace for a console drag
 private const val LEVEL_WRITE_INTERVAL_MS = 100L
+
+/** How often a device out of the server's reach looks at whose hours these are. */
+private const val DUTY_CHECK_MS = 5_000L
 
 @OptIn(FlowPreview::class)
 class MainViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -72,15 +76,15 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
      * Who to call when something is wrong, as the server names them.
      *
      * It changes with the services' hours, so the attribute is followed and the
-     * handshake's is for a server from before it. Cached on the device, because
-     * the screen that needs it most is the one where the handshake never happened.
+     * handshake's is for a server from before it. Kept on the device, because
+     * the screen that needs it most is the one shown when the server is out of
+     * reach; there the hours kept with it are looked at again every few seconds.
      */
-    val helpline: StateFlow<Helpline> = combine(state, ready) { all, info ->
-        val live = Helpline.from(all.optJSONObject(Protocol.Attribute.CONTACT))
-        if (live is Helpline.Known) live else info?.contact ?: Helpline.Unknown
-    }.distinctUntilChanged().map { now ->
-        if (now is Helpline.Known) ContactStore.remember(app, now)
-        if (now is Helpline.Known) now else ContactStore.last(app)
+    val helpline: StateFlow<Helpline> = combine(state, ready, connectionStatus, everyFewSeconds()) { all, info, status, _ ->
+        val told = Helpline.from(all.optJSONObject(Protocol.Attribute.CONTACT))
+        val live = if (told is Helpline.Known) told else info?.contact ?: Helpline.Unknown
+        val reachable = status is ConnectionStatus.Connected || status is ConnectionStatus.GracePeriod
+        if (reachable && live is Helpline.Known) live else ContactStore.last(app)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ContactStore.last(app))
 
     /** This device's conversation with 방송실. */
@@ -127,6 +131,17 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch { socketManager.initSocket() }
+        viewModelScope.launch {
+            ready.collect { info -> (info?.contact as? Helpline.Known)?.let { ContactStore.remember(app, it) } }
+        }
+        viewModelScope.launch {
+            state.map { it.optJSONObject(Protocol.Attribute.CONTACTS) to it.optJSONObject(Protocol.Attribute.CONTACT) }
+                .distinctUntilChanged()
+                .collect { (contacts, contact) ->
+                    if (contacts != null) ContactStore.rememberRoster(app, contacts, contact)
+                }
+        }
+        viewModelScope.launch { churchClock.ahead.collect { ahead -> ahead?.let { ContactStore.rememberAhead(app, it) } } }
         viewModelScope.launch {
             state.map { it.optJSONObject(Protocol.Attribute.CHAT) }.distinctUntilChanged().collect { chat.receive(it) }
         }
@@ -188,6 +203,13 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         super.onCleared()
         socketManager.disconnect()
         updater.close()
+    }
+
+    private fun everyFewSeconds() = flow {
+        while (true) {
+            emit(Unit)
+            delay(DUTY_CHECK_MS)
+        }
     }
 
     private fun <T, R> StateFlow<T>.mapState(transform: (T) -> R): StateFlow<R> =
