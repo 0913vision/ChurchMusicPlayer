@@ -85,6 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.churchmusicplayer.data.AppRelease
@@ -125,6 +126,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.ui.platform.LocalFocusManager
 import com.example.churchmusicplayer.data.Helpline
+import com.example.churchmusicplayer.data.phoneShape
 
 private const val BUTTON_COOLDOWN_MS = 1_000L
 // Note(yoochan.kim): how long a console press waits for the desk before it
@@ -544,8 +546,9 @@ private fun UpdateSteps(updater: AppUpdater) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         updater.permissionAnswered()
     }
+    var asked by rememberSaveable { mutableStateOf(false) }
     val question = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        updater.confirmClosed()
+        asked = true
     }
 
     LaunchedEffect(step) {
@@ -582,6 +585,22 @@ private fun UpdateSteps(updater: AppUpdater) {
             activity.startLockTask()
             unpinned = false
         }
+    }
+
+    // Note(yoochan.kim): Google may put a warning of its own up after the question, for as long
+    // as it is read, so only time with the app in front counts.
+    LaunchedEffect(step, asked) {
+        if (!asked) return@LaunchedEffect
+        if (step is UpdateStep.Confirm) {
+            var left = AppUpdater.ANSWER_WAIT_MS
+            while (left > 0) {
+                lifecycle.withResumed {}
+                delay(1_000)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) left -= 1_000
+            }
+            updater.unanswered()
+        }
+        asked = false
     }
 
     val say = rememberToast()
@@ -695,7 +714,7 @@ private fun ContactDialog(scale: Float, contact: Helpline.Known, onDismiss: () -
             DialogKey("전화") { open(Intent.ACTION_DIAL, "tel") }
         },
     ) {
-        Text(weldWords(contact.phone), color = Color(0xFFB9B2AE), fontSize = dialogBody, lineHeight = dialogBody * 1.35f)
+        Text(weldWords(phoneShape(contact.phone)),color = Color(0xFFB9B2AE), fontSize = dialogBody, lineHeight = dialogBody * 1.35f)
     }
 }
 

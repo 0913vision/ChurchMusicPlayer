@@ -15,7 +15,6 @@ import com.example.churchmusicplayer.data.ServerAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +45,9 @@ sealed interface UpdateStep {
 enum class UpdateFailure(val message: String) {
     DOWNLOAD("새 버전을 받지 못했습니다. 다시 눌러 주십시오"),
     INSTALL("새 버전을 설치하지 못했습니다. 다시 눌러 주십시오"),
+
+    /** The device's own guard, as Play Protect is, which another press does not get past. */
+    BLOCKED("이 기기가 설치를 막았습니다. 방송실에 알려 주십시오"),
 }
 
 /**
@@ -99,18 +101,14 @@ class AppUpdater(private val app: Context, private val scope: CoroutineScope) {
     }
 
     /**
-     * Android's question is off the screen. Note(yoochan.kim): some versions say
-     * nothing when it is dismissed by a touch beside it, so no answer is taken as no.
+     * Android's question is off the screen and [ANSWER_WAIT_MS] went by with no
+     * answer. Note(yoochan.kim): some versions say nothing when it is dismissed by
+     * a touch beside it, so that is taken as no.
      */
-    fun confirmClosed() {
-        val asked = _step.value as? UpdateStep.Confirm ?: return
-        scope.launch {
-            delay(ANSWER_WAIT_MS)
-            if (_step.value === asked) {
-                Relaunch.forget(app)
-                _step.value = UpdateStep.Idle
-            }
-        }
+    fun unanswered() {
+        if (_step.value !is UpdateStep.Confirm) return
+        Relaunch.forget(app)
+        _step.value = UpdateStep.Idle
     }
 
     fun failed(failure: UpdateFailure) = fail(failure, null)
@@ -198,14 +196,21 @@ class AppUpdater(private val app: Context, private val scope: CoroutineScope) {
                 if (ask != null) _step.value = UpdateStep.Confirm(ask) else fail(UpdateFailure.INSTALL, null)
             }
             PackageInstaller.STATUS_SUCCESS -> _step.value = UpdateStep.Idle
-            // The person said no: nothing to tell them.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                Relaunch.forget(app)
-                _step.value = UpdateStep.Idle
-            }
             else -> {
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                fail(UpdateFailure.INSTALL, IOException("Install refused, $status: $why"))
+                val refused = IOException("Install refused, $status: $why")
+                when {
+                    // Note(yoochan.kim): Android gives a guard's refusal the same status as a person's no, and only the words differ.
+                    status == PackageInstaller.STATUS_FAILURE_BLOCKED || why.orEmpty().contains(BY_GUARD) ->
+                        fail(UpdateFailure.BLOCKED, refused)
+                    // The person said no: nothing to tell them.
+                    status == PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                        Log.i(TAG, "Update not installed", refused)
+                        Relaunch.forget(app)
+                        _step.value = UpdateStep.Idle
+                    }
+                    else -> fail(UpdateFailure.INSTALL, refused)
+                }
             }
         }
     }
@@ -217,14 +222,15 @@ class AppUpdater(private val app: Context, private val scope: CoroutineScope) {
         _step.value = UpdateStep.Idle
     }
 
-    private companion object {
-        const val TAG = "AppUpdater"
-        const val ANSWER = "com.example.churchmusicplayer.INSTALL_ANSWER"
-        const val CONNECT_TIMEOUT_MS = 10_000
-        const val READ_TIMEOUT_MS = 30_000
-        const val BUFFER_BYTES = 64 * 1024
+    companion object {
+        private const val TAG = "AppUpdater"
+        private const val ANSWER = "com.example.churchmusicplayer.INSTALL_ANSWER"
+        private const val BY_GUARD = "INSTALL_FAILED_VERIFICATION"
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val READ_TIMEOUT_MS = 30_000
+        private const val BUFFER_BYTES = 64 * 1024
 
-        /** How long Android may take to install, once the question is gone, before it is taken as a no. */
+        /** How long Android may take to install, with this app in front again, before it is taken as a no. */
         const val ANSWER_WAIT_MS = 30_000L
     }
 }

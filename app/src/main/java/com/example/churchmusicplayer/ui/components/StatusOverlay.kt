@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.churchmusicplayer.data.FlowStatus
 import com.example.churchmusicplayer.data.Helpline
+import com.example.churchmusicplayer.data.phoneShape
 import com.example.churchmusicplayer.quietClickable
 import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.unbreakable
@@ -340,7 +341,7 @@ private fun Helpline(helpline: Helpline, onContact: (() -> Unit)?) {
     // reached the server has no number to print, and an empty line where one
     // belongs reads worse than saying where to go.
     HelpLine(
-        if (helpline is Helpline.Known) "${helpline.name} ${helpline.phone}" else "방송실에 알려 주십시오",
+        if (helpline is Helpline.Known) "${helpline.name} ${phoneShape(helpline.phone)}" else "방송실에 알려 주십시오",
         FontWeight.SemiBold,
         Modifier.padding(start = Layout.overlayHelpIcon + Layout.overlayHelpIconGap),
     )

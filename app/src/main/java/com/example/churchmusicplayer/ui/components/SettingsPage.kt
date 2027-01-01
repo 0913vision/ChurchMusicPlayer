@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.example.churchmusicplayer.BuildConfig
 import com.example.churchmusicplayer.data.AppRelease
 import com.example.churchmusicplayer.data.Helpline
+import com.example.churchmusicplayer.data.phoneShape
 import com.example.churchmusicplayer.quietClickable
 import com.example.churchmusicplayer.ui.Layout
 import com.example.churchmusicplayer.ui.LocalUiScale
@@ -114,7 +115,7 @@ fun SettingsPage(
             if (helpline is Helpline.Known) {
                 Item(
                     "현재 담당자",
-                    "${weldWords(helpline.name)} ${weldWords(helpline.phone)}",
+                    "${weldWords(helpline.name)} ${weldWords(phoneShape(helpline.phone))}",
                     if (onContact == null) Modifier else Modifier.quietClickable(onClick = onContact),
                 )
                 Rule()
